@@ -6,8 +6,9 @@
 
 ## 下载与运行
 
-- **直接下载（推荐）**：前往 [Releases 页面下载最新版本 `桌面悬浮助手.exe`](https://github.com/zhangyiweb/desktop-floating-assistant/releases/latest/download/%E6%A1%8C%E9%9D%A2%E6%82%AC%E6%B5%AE%E5%8A%A9%E6%89%8B.exe)
-- **或从仓库下载**：点击仓库中的 `桌面悬浮助手.exe` → 点击右上角 **Download raw file**。
+- **一键直链下载（推荐）**：[点击下载 `DesktopFloatingAssistant.exe`（桌面悬浮助手 v1.0.0）](https://github.com/zhangyiweb/desktop-floating-assistant/releases/latest/download/DesktopFloatingAssistant.exe)
+- **Releases 发布页**：https://github.com/zhangyiweb/desktop-floating-assistant/releases/latest
+- **或从仓库下载中文名版本**：点击仓库中的 `桌面悬浮助手.exe` → 点击右上角 **Download raw file**。
 - **运行环境**：Windows 10 / Windows 11（64 位，系统自带 .NET Framework 4.x 即可直接双击运行，无需安装任何运行库或第三方依赖）。
 
 > **提示**：由于未购买商业代码签名证书，首次双击运行时 Windows Defender SmartScreen 可能会弹出“已保护你的电脑”提示，点击 **“更多信息” → “仍要运行”** 即可正常使用。

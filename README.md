@@ -1,12 +1,12 @@
 # 桌面悬浮助手 (Desktop Floating Assistant)
 
-一款轻量、高颜值的 Windows 桌面悬浮工具箱，**单文件绿色免安装（仅 ~460 KB）**，内置深色/浅色双主题与高分屏 DPI 自适应，将日常高频的监控、截图、录屏、调色、尺子、定时器、测网速与常用网站书签全部收进一条极简桌面悬浮条中。
+一款轻量、高颜值的 Windows 桌面悬浮工具箱，**单文件绿色免安装（仅 ~473 KB）**，内置深色/浅色双主题与高分屏 DPI 自适应，将日常高频的监控、截图、录屏、调色、尺子、定时器、测网速与常用网站书签全部收进一条极简桌面悬浮条中。
 
 ---
 
 ## 下载与运行
 
-- **一键直链下载（推荐）**：[点击下载 `DesktopFloatingAssistant.exe`（桌面悬浮助手 v1.0.0）](https://github.com/zhangyiweb/desktop-floating-assistant/releases/latest/download/DesktopFloatingAssistant.exe)
+- **一键直链下载（推荐）**：[点击下载 `DesktopFloatingAssistant.exe`（桌面悬浮助手最新版 v1.0.1）](https://github.com/zhangyiweb/desktop-floating-assistant/releases/latest/download/DesktopFloatingAssistant.exe)
 - **Releases 发布页**：https://github.com/zhangyiweb/desktop-floating-assistant/releases/latest
 - **或从仓库下载中文名版本**：点击仓库中的 `桌面悬浮助手.exe` → 点击右上角 **Download raw file**。
 - **运行环境**：Windows 10 / Windows 11（64 位，系统自带 .NET Framework 4.x 即可直接双击运行，无需安装任何运行库或第三方依赖）。
@@ -56,7 +56,7 @@
 - **直观测速结果**：纯内存流式测速（不写硬盘临时文件），依次检测 **延迟与抖动（ms）**、**多线程高速下载（MB/s）**、**上传速度（MB/s）** 并绘制实时波动曲线，测完自动换算显示 **`相当于 XXXM 宽带`**。
 
 ### 8. 常用页面书签（内置延伸框）
-- **浏览器书签文件夹分组**：支持新建分组、切换文件夹标签（`全部` / 各 `📁 分组`）及管理模式下排序/编辑/删除。
+- **下拉分组管理**：`常用页面` 标题右侧自带高颜值分组下拉选择框（默认 **`全部 ⌄`**），展开显示各分组文件夹图标、收录数量角标与快捷 **`+ 新建分组`**，并在管理模式下支持删除分组、排序/编辑/删除网站。
 - **自动抓取图标与名称**：添加网站时输入网址（如 `bilibili.com`）自动获取网站标题与高清 64×64 图标，同时支持自由修改名称和从本地选择 `.png / .ico / .jpg` 自定义图标。
 - 点击网站图标即可用默认浏览器打开并自动收起延伸框。
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net.NetworkInformation;
@@ -8,6 +8,99 @@ namespace ClashTunWidget
 {
 	internal sealed class HardwareMonitor : IDisposable
 	{
+		[DllImport("iphlpapi.dll")]
+		private static extern int GetIfEntry2(ref MIB_IF_ROW2 pIfRow);
+
+		[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+		private struct MIB_IF_ROW2
+		{
+			public ulong InterfaceLuid;
+
+			public uint InterfaceIndex;
+
+			public Guid InterfaceGuid;
+
+			[MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)]
+			public string Alias;
+
+			[MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)]
+			public string Description;
+
+			public uint PhysicalAddressLength;
+
+			[MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+			public byte[] PhysicalAddress;
+
+			[MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+			public byte[] PermanentPhysicalAddress;
+
+			public uint Mtu;
+
+			public uint Type;
+
+			public int TunnelType;
+
+			public int MediaType;
+
+			public int PhysicalMediumType;
+
+			public int AccessType;
+
+			public int DirectionType;
+
+			public byte InterfaceAndOperStatusFlags;
+
+			public int OperStatus;
+
+			public int AdminStatus;
+
+			public int MediaConnectState;
+
+			public Guid NetworkGuid;
+
+			public int ConnectionType;
+
+			public ulong TransmitLinkSpeed;
+
+			public ulong ReceiveLinkSpeed;
+
+			public ulong InOctets;
+
+			public ulong InUcastPkts;
+
+			public ulong InNUcastPkts;
+
+			public ulong InDiscards;
+
+			public ulong InErrors;
+
+			public ulong InUnknownProtos;
+
+			public ulong InUcastOctets;
+
+			public ulong InMulticastOctets;
+
+			public ulong InBroadcastOctets;
+
+			public ulong OutOctets;
+
+			public ulong OutUcastPkts;
+
+			public ulong OutNUcastPkts;
+
+			public ulong OutDiscards;
+
+			public ulong OutErrors;
+
+			public ulong OutUcastOctets;
+
+			public ulong OutMulticastOctets;
+
+			public ulong OutBroadcastOctets;
+
+			public ulong OutQLen;
+		}
+
 		private bool _hasCpuBase;
 
 		private ulong _prevIdle;
@@ -20,9 +113,15 @@ namespace ClashTunWidget
 
 		private IntPtr _pdhGpuCounter = IntPtr.Zero;
 
+		private IntPtr _pdhBuf = IntPtr.Zero;
+
+		private uint _pdhBufSize;
+
 		private bool _pdhPrimed;
 
 		private bool _pdhInitTried;
+
+		private readonly Dictionary<string, double> _gpuEngineBuckets = new Dictionary<string, double>(16);
 
 		public int CpuPercent;
 
@@ -40,11 +139,15 @@ namespace ClashTunWidget
 
 		private bool _hasNetBase;
 
-		private long _prevNetSent;
+		private ulong _prevNetSent;
 
-		private long _prevNetRecv;
+		private ulong _prevNetRecv;
 
 		private long _prevNetTicks;
+
+		private uint[] _cachedNicIndices = new uint[0];
+
+		private long _lastNicEnumTicks;
 
 		private static readonly string[] VirtualKeywords = new string[20]
 		{
@@ -60,12 +163,6 @@ namespace ClashTunWidget
 			}
 			switch (nic.NetworkInterfaceType)
 			{
-			case NetworkInterfaceType.Loopback:
-			case (NetworkInterfaceType)53:
-			case NetworkInterfaceType.Tunnel:
-				return false;
-			default:
-				return false;
 			case NetworkInterfaceType.Ethernet:
 			case NetworkInterfaceType.Ppp:
 			case NetworkInterfaceType.FastEthernetT:
@@ -75,9 +172,9 @@ namespace ClashTunWidget
 			{
 				string text = (nic.Description ?? "").ToLowerInvariant();
 				string text2 = (nic.Name ?? "").ToLowerInvariant();
-				string[] virtualKeywords = VirtualKeywords;
-				foreach (string value in virtualKeywords)
+				for (int i = 0; i < VirtualKeywords.Length; i++)
 				{
+					string value = VirtualKeywords[i];
 					if (text.IndexOf(value, StringComparison.Ordinal) >= 0 || text2.IndexOf(value, StringComparison.Ordinal) >= 0)
 					{
 						return false;
@@ -85,61 +182,137 @@ namespace ClashTunWidget
 				}
 				return true;
 			}
+			default:
+				return false;
 			}
+		}
+
+		private void RefreshCachedNicIndices()
+		{
+			_lastNicEnumTicks = Stopwatch.GetTimestamp();
+			try
+			{
+				NetworkInterface[] all = NetworkInterface.GetAllNetworkInterfaces();
+				List<uint> physical = new List<uint>(4);
+				List<uint> fallback = new List<uint>(4);
+				for (int i = 0; i < all.Length; i++)
+				{
+					NetworkInterface nic = all[i];
+					if (nic.OperationalStatus != OperationalStatus.Up)
+					{
+						continue;
+					}
+					int idx = TryGetNicIndex(nic);
+					if (idx <= 0)
+					{
+						continue;
+					}
+					if (IsPhysicalActiveNic(nic))
+					{
+						physical.Add((uint)idx);
+					}
+					else if (nic.NetworkInterfaceType != NetworkInterfaceType.Loopback && nic.NetworkInterfaceType != NetworkInterfaceType.Tunnel && nic.NetworkInterfaceType != (NetworkInterfaceType)53)
+					{
+						fallback.Add((uint)idx);
+					}
+				}
+				_cachedNicIndices = (physical.Count > 0) ? physical.ToArray() : fallback.ToArray();
+			}
+			catch
+			{
+			}
+		}
+
+		private static int TryGetNicIndex(NetworkInterface nic)
+		{
+			try
+			{
+				IPInterfaceProperties props = nic.GetIPProperties();
+				if (props != null)
+				{
+					IPv4InterfaceProperties v4 = props.GetIPv4Properties();
+					if (v4 != null && v4.Index > 0)
+					{
+						return v4.Index;
+					}
+				}
+			}
+			catch
+			{
+			}
+			return 0;
 		}
 
 		private void SampleSystemNetwork()
 		{
 			try
 			{
-				NetworkInterface[] allNetworkInterfaces = NetworkInterface.GetAllNetworkInterfaces();
-				long num = 0L;
-				long num2 = 0L;
-				int num3 = 0;
-				NetworkInterface[] array = allNetworkInterfaces;
-				foreach (NetworkInterface networkInterface in array)
+				long nowTicks = Stopwatch.GetTimestamp();
+				double sinceEnum = (double)(nowTicks - _lastNicEnumTicks) / (double)Stopwatch.Frequency;
+				if (_cachedNicIndices.Length == 0 || _lastNicEnumTicks == 0L || sinceEnum >= 20.0)
 				{
-					if (IsPhysicalActiveNic(networkInterface))
-					{
-						IPInterfaceStatistics iPStatistics = networkInterface.GetIPStatistics();
-						num += iPStatistics.BytesSent;
-						num2 += iPStatistics.BytesReceived;
-						num3++;
-					}
+					RefreshCachedNicIndices();
 				}
-				if (num3 == 0)
+
+				ulong totalSent = 0UL;
+				ulong totalRecv = 0UL;
+				bool anyOk = false;
+
+				if (_cachedNicIndices.Length > 0)
 				{
-					NetworkInterface[] array2 = allNetworkInterfaces;
-					foreach (NetworkInterface networkInterface2 in array2)
+					for (int i = 0; i < _cachedNicIndices.Length; i++)
 					{
-						if (networkInterface2.OperationalStatus == OperationalStatus.Up)
+						MIB_IF_ROW2 row = default(MIB_IF_ROW2);
+						row.InterfaceIndex = _cachedNicIndices[i];
+						if (GetIfEntry2(ref row) == 0 && row.OperStatus == 1)
 						{
-							NetworkInterfaceType networkInterfaceType = networkInterface2.NetworkInterfaceType;
-							if (networkInterfaceType != NetworkInterfaceType.Loopback && networkInterfaceType != NetworkInterfaceType.Tunnel && networkInterfaceType != (NetworkInterfaceType)53)
-							{
-								IPInterfaceStatistics iPStatistics2 = networkInterface2.GetIPStatistics();
-								num += iPStatistics2.BytesSent;
-								num2 += iPStatistics2.BytesReceived;
-							}
+							totalSent += row.OutOctets;
+							totalRecv += row.InOctets;
+							anyOk = true;
+						}
+						else
+						{
+							// Adapter state changed; trigger refresh next cycle
+							_lastNicEnumTicks = 0L;
 						}
 					}
 				}
-				long timestamp = Stopwatch.GetTimestamp();
-				if (_hasNetBase)
+
+				if (!anyOk)
 				{
-					double num4 = (double)(timestamp - _prevNetTicks) / (double)Stopwatch.Frequency;
-					if (num4 > 0.1)
+					// Fallback if native GetIfEntry2 failed or adapter changed
+					RefreshCachedNicIndices();
+					for (int i = 0; i < _cachedNicIndices.Length; i++)
 					{
-						long num5 = ((num >= _prevNetSent) ? (num - _prevNetSent) : 0);
-						long num6 = ((num2 >= _prevNetRecv) ? (num2 - _prevNetRecv) : 0);
-						SysUpBytesPerSec = (long)Math.Round((double)num5 / num4);
-						SysDownBytesPerSec = (long)Math.Round((double)num6 / num4);
+						MIB_IF_ROW2 row = default(MIB_IF_ROW2);
+						row.InterfaceIndex = _cachedNicIndices[i];
+						if (GetIfEntry2(ref row) == 0 && row.OperStatus == 1)
+						{
+							totalSent += row.OutOctets;
+							totalRecv += row.InOctets;
+							anyOk = true;
+						}
 					}
 				}
-				_prevNetSent = num;
-				_prevNetRecv = num2;
-				_prevNetTicks = timestamp;
-				_hasNetBase = true;
+
+				if (anyOk && _hasNetBase)
+				{
+					double dt = (double)(nowTicks - _prevNetTicks) / (double)Stopwatch.Frequency;
+					if (dt > 0.1)
+					{
+						ulong dSent = (totalSent >= _prevNetSent) ? (totalSent - _prevNetSent) : 0UL;
+						ulong dRecv = (totalRecv >= _prevNetRecv) ? (totalRecv - _prevNetRecv) : 0UL;
+						SysUpBytesPerSec = (long)Math.Round((double)dSent / dt);
+						SysDownBytesPerSec = (long)Math.Round((double)dRecv / dt);
+					}
+				}
+				if (anyOk)
+				{
+					_prevNetSent = totalSent;
+					_prevNetRecv = totalRecv;
+					_prevNetTicks = nowTicks;
+					_hasNetBase = true;
+				}
 			}
 			catch
 			{
@@ -179,10 +352,21 @@ namespace ClashTunWidget
 
 		public void Sample()
 		{
-			SampleCpu();
-			SampleRam();
-			SampleGpu();
-			SampleSystemNetwork();
+			Sample(true, true);
+		}
+
+		public void Sample(bool needHardware, bool needSystemNet)
+		{
+			if (needHardware)
+			{
+				SampleCpu();
+				SampleRam();
+				SampleGpu();
+			}
+			if (needSystemNet)
+			{
+				SampleSystemNetwork();
+			}
 		}
 
 		private void SampleCpu()
@@ -225,9 +409,8 @@ namespace ClashTunWidget
 		{
 			try
 			{
-				NativeMethods.MEMORYSTATUSEX mEMORYSTATUSEX = default(NativeMethods.MEMORYSTATUSEX);
-				mEMORYSTATUSEX.dwLength = (uint)Marshal.SizeOf(typeof(NativeMethods.MEMORYSTATUSEX));
-				NativeMethods.MEMORYSTATUSEX lpBuffer = mEMORYSTATUSEX;
+				NativeMethods.MEMORYSTATUSEX lpBuffer = default(NativeMethods.MEMORYSTATUSEX);
+				lpBuffer.dwLength = (uint)Marshal.SizeOf(typeof(NativeMethods.MEMORYSTATUSEX));
 				if (NativeMethods.GlobalMemoryStatusEx(ref lpBuffer))
 				{
 					RamPercent = (int)lpBuffer.dwMemoryLoad;
@@ -254,50 +437,64 @@ namespace ClashTunWidget
 					_pdhPrimed = true;
 					return;
 				}
-				uint lpdwBufferSize = 0u;
+				uint lpdwBufferSize = _pdhBufSize;
 				uint lpdwItemCount = 0u;
-				NativeMethods.PdhGetFormattedCounterArray(_pdhGpuCounter, 512u, ref lpdwBufferSize, ref lpdwItemCount, IntPtr.Zero);
-				if (lpdwBufferSize == 0 || lpdwItemCount == 0)
+				uint status = (_pdhBuf != IntPtr.Zero && lpdwBufferSize > 0u)
+					? NativeMethods.PdhGetFormattedCounterArray(_pdhGpuCounter, 512u, ref lpdwBufferSize, ref lpdwItemCount, _pdhBuf)
+					: 1u;
+				if (status != 0u)
 				{
-					return;
-				}
-				IntPtr intPtr = Marshal.AllocHGlobal((int)lpdwBufferSize);
-				try
-				{
-					if (NativeMethods.PdhGetFormattedCounterArray(_pdhGpuCounter, 512u, ref lpdwBufferSize, ref lpdwItemCount, intPtr) != 0)
+					lpdwBufferSize = 0u;
+					lpdwItemCount = 0u;
+					NativeMethods.PdhGetFormattedCounterArray(_pdhGpuCounter, 512u, ref lpdwBufferSize, ref lpdwItemCount, IntPtr.Zero);
+					if (lpdwBufferSize == 0u || lpdwItemCount == 0u)
 					{
 						return;
 					}
-					int num = Marshal.SizeOf(typeof(NativeMethods.PDH_FMT_COUNTERVALUE_ITEM));
-					Dictionary<string, double> dictionary = new Dictionary<string, double>();
-					for (int i = 0; i < lpdwItemCount; i++)
+					if (lpdwBufferSize > _pdhBufSize || _pdhBuf == IntPtr.Zero)
 					{
-						NativeMethods.PDH_FMT_COUNTERVALUE_ITEM pDH_FMT_COUNTERVALUE_ITEM = (NativeMethods.PDH_FMT_COUNTERVALUE_ITEM)Marshal.PtrToStructure(IntPtr.Add(intPtr, i * num), typeof(NativeMethods.PDH_FMT_COUNTERVALUE_ITEM));
-						if (pDH_FMT_COUNTERVALUE_ITEM.FmtValue.CStatus == 0 && pDH_FMT_COUNTERVALUE_ITEM.FmtValue.doubleValue > 0.0)
+						if (_pdhBuf != IntPtr.Zero)
 						{
-							string text = Marshal.PtrToStringUni(pDH_FMT_COUNTERVALUE_ITEM.szName) ?? "";
-							int num2 = text.IndexOf("luid_", StringComparison.OrdinalIgnoreCase);
-							string key = ((num2 >= 0) ? text.Substring(num2) : text);
-							double value;
-							dictionary.TryGetValue(key, out value);
-							dictionary[key] = value + pDH_FMT_COUNTERVALUE_ITEM.FmtValue.doubleValue;
+							Marshal.FreeHGlobal(_pdhBuf);
 						}
+						uint allocSize = lpdwBufferSize + 4096u;
+						_pdhBuf = Marshal.AllocHGlobal((int)allocSize);
+						_pdhBufSize = allocSize;
 					}
-					double num3 = 0.0;
-					foreach (double value2 in dictionary.Values)
+					lpdwBufferSize = _pdhBufSize;
+					if (NativeMethods.PdhGetFormattedCounterArray(_pdhGpuCounter, 512u, ref lpdwBufferSize, ref lpdwItemCount, _pdhBuf) != 0)
 					{
-						double num4 = value2;
-						if (num4 > num3)
-						{
-							num3 = num4;
-						}
+						return;
 					}
-					GpuPercent = (int)Math.Round(Math.Max(0.0, Math.Min(100.0, num3)));
 				}
-				finally
+				if (lpdwItemCount == 0u)
 				{
-					Marshal.FreeHGlobal(intPtr);
+					return;
 				}
+				int itemSize = Marshal.SizeOf(typeof(NativeMethods.PDH_FMT_COUNTERVALUE_ITEM));
+				_gpuEngineBuckets.Clear();
+				for (int i = 0; i < lpdwItemCount; i++)
+				{
+					NativeMethods.PDH_FMT_COUNTERVALUE_ITEM item = (NativeMethods.PDH_FMT_COUNTERVALUE_ITEM)Marshal.PtrToStructure(IntPtr.Add(_pdhBuf, i * itemSize), typeof(NativeMethods.PDH_FMT_COUNTERVALUE_ITEM));
+					if (item.FmtValue.CStatus == 0 && item.FmtValue.doubleValue > 0.0)
+					{
+						string text = Marshal.PtrToStringUni(item.szName) ?? "";
+						int num2 = text.IndexOf("luid_", StringComparison.OrdinalIgnoreCase);
+						string key = ((num2 >= 0) ? text.Substring(num2) : text);
+						double value;
+						_gpuEngineBuckets.TryGetValue(key, out value);
+						_gpuEngineBuckets[key] = value + item.FmtValue.doubleValue;
+					}
+				}
+				double maxVal = 0.0;
+				foreach (double v in _gpuEngineBuckets.Values)
+				{
+					if (v > maxVal)
+					{
+						maxVal = v;
+					}
+				}
+				GpuPercent = (int)Math.Round(Math.Max(0.0, Math.Min(100.0, maxVal)));
 			}
 			catch
 			{
@@ -306,6 +503,12 @@ namespace ClashTunWidget
 
 		public void Dispose()
 		{
+			if (_pdhBuf != IntPtr.Zero)
+			{
+				try { Marshal.FreeHGlobal(_pdhBuf); } catch { }
+				_pdhBuf = IntPtr.Zero;
+				_pdhBufSize = 0u;
+			}
 			if (_pdhQuery != IntPtr.Zero)
 			{
 				try

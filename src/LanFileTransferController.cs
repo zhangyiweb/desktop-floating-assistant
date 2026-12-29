@@ -85,6 +85,14 @@ namespace ClashTunWidget
 
 		private static DateTime _lastLocalIpCheckUtc = DateTime.MinValue;
 
+		private static List<KeyValuePair<IPAddress, IPAddress>> _cachedBroadcastTargets;
+
+		private static DateTime _lastBroadcastCacheUtc = DateTime.MinValue;
+
+		private static ManualResetEvent _beaconStopEvent;
+
+		private static volatile bool _panelCurrentlyOpen;
+
 		// Transfer state (shared with UI)
 		private static readonly object _txLock = new object();
 
@@ -410,6 +418,7 @@ namespace ClashTunWidget
 			}
 
 			bool open = IsPanelOpen(owner);
+			_panelCurrentlyOpen = open;
 			if (open)
 			{
 				EnsureUiTimerRunning();
@@ -559,6 +568,11 @@ namespace ClashTunWidget
 					_udpRecvThread.Start();
 				}
 
+				if (_beaconStopEvent != null)
+				{
+					try { _beaconStopEvent.Dispose(); } catch { }
+				}
+				_beaconStopEvent = new ManualResetEvent(false);
 				_udpBeaconThread = new Thread(UdpBeaconLoop);
 				_udpBeaconThread.IsBackground = true;
 				_udpBeaconThread.Name = "LanTransferUdpBeacon";
@@ -575,6 +589,10 @@ namespace ClashTunWidget
 					return;
 				}
 				_serviceRunning = false;
+				if (_beaconStopEvent != null)
+				{
+					try { _beaconStopEvent.Set(); } catch { }
+				}
 				try
 				{
 					SendByeBroadcast();
@@ -678,6 +696,10 @@ namespace ClashTunWidget
 
 		private static List<KeyValuePair<IPAddress, IPAddress>> GetLanBroadcastTargets()
 		{
+			if (_cachedBroadcastTargets != null && (DateTime.UtcNow - _lastBroadcastCacheUtc).TotalSeconds < 30.0)
+			{
+				return _cachedBroadcastTargets;
+			}
 			List<KeyValuePair<IPAddress, IPAddress>> list = new List<KeyValuePair<IPAddress, IPAddress>>();
 			HashSet<string> seen = new HashSet<string>();
 			try
@@ -723,6 +745,8 @@ namespace ClashTunWidget
 			catch
 			{
 			}
+			_cachedBroadcastTargets = list;
+			_lastBroadcastCacheUtc = DateTime.UtcNow;
 			return list;
 		}
 
@@ -798,9 +822,22 @@ namespace ClashTunWidget
 				catch
 				{
 				}
-				for (int i = 0; i < 30 && _serviceRunning; i++)
+				int waitMs = _panelCurrentlyOpen ? 3000 : 8000;
+				ManualResetEvent evt = _beaconStopEvent;
+				if (evt == null)
 				{
-					Thread.Sleep(100);
+					break;
+				}
+				try
+				{
+					if (evt.WaitOne(waitMs))
+					{
+						break;
+					}
+				}
+				catch
+				{
+					break;
 				}
 			}
 		}
@@ -929,7 +966,7 @@ namespace ClashTunWidget
 		private static bool PruneExpiredPeers()
 		{
 			bool removed = false;
-			DateTime cutoff = DateTime.UtcNow.AddSeconds(-12.0);
+			DateTime cutoff = DateTime.UtcNow.AddSeconds(-25.0);
 			lock (_peerLock)
 			{
 				List<string> dead = null;
@@ -1697,6 +1734,7 @@ namespace ClashTunWidget
 				return;
 			case 1003:
 				_cachedLocalIp = "";
+				_cachedBroadcastTargets = null;
 				StartNetworkService();
 				BroadcastHelloAsync();
 				DesktopTools.ShowToast("正在刷新局域网在线设备...", Color.FromArgb(167, 139, 250));

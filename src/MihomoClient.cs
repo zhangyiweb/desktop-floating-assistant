@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
@@ -531,6 +531,7 @@ namespace ClashTunWidget
 
 		public void StreamTraffic(Func<bool> shouldStop, Action<long, long, long, long> onTraffic, Action onDisconnected)
 		{
+			int disconnectBackoffMs = 1500;
 			while (!shouldStop())
 			{
 				MihomoEndpoint mihomoEndpoint;
@@ -546,9 +547,11 @@ namespace ClashTunWidget
 				if (mihomoEndpoint == null)
 				{
 					onDisconnected();
-					SleepInterruptible(1500, shouldStop);
+					SleepInterruptible(disconnectBackoffMs, shouldStop);
+					disconnectBackoffMs = Math.Min(6000, disconnectBackoffMs + 1500);
 					continue;
 				}
+				disconnectBackoffMs = 1500;
 				try
 				{
 					using (Stream stream = OpenRawStream(mihomoEndpoint, 2500))
@@ -601,25 +604,53 @@ namespace ClashTunWidget
 			down = 0L;
 			upTotal = -1L;
 			downTotal = -1L;
-			Match match = Regex.Match(jsonLine, "\"up\"\\s*:\\s*(\\d+)");
-			Match match2 = Regex.Match(jsonLine, "\"down\"\\s*:\\s*(\\d+)");
-			if (match.Success && match2.Success)
+			if (!TryExtractJsonLong(jsonLine, "\"up\"", out up) || !TryExtractJsonLong(jsonLine, "\"down\"", out down))
 			{
-				long.TryParse(match.Groups[1].Value, out up);
-				long.TryParse(match2.Groups[1].Value, out down);
-				Match match3 = Regex.Match(jsonLine, "\"upTotal\"\\s*:\\s*(\\d+)");
-				Match match4 = Regex.Match(jsonLine, "\"downTotal\"\\s*:\\s*(\\d+)");
-				if (match3.Success)
-				{
-					long.TryParse(match3.Groups[1].Value, out upTotal);
-				}
-				if (match4.Success)
-				{
-					long.TryParse(match4.Groups[1].Value, out downTotal);
-				}
-				return true;
+				return false;
 			}
-			return false;
+			long tmp;
+			if (TryExtractJsonLong(jsonLine, "\"upTotal\"", out tmp))
+			{
+				upTotal = tmp;
+			}
+			if (TryExtractJsonLong(jsonLine, "\"downTotal\"", out tmp))
+			{
+				downTotal = tmp;
+			}
+			return true;
+		}
+
+		private static bool TryExtractJsonLong(string json, string quotedKey, out long value)
+		{
+			value = 0L;
+			int idx = json.IndexOf(quotedKey, StringComparison.Ordinal);
+			if (idx < 0)
+			{
+				return false;
+			}
+			int pos = idx + quotedKey.Length;
+			int len = json.Length;
+			while (pos < len && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == ':'))
+			{
+				pos++;
+			}
+			if (pos >= len || json[pos] < '0' || json[pos] > '9')
+			{
+				return false;
+			}
+			long acc = 0L;
+			while (pos < len)
+			{
+				char ch = json[pos];
+				if (ch < '0' || ch > '9')
+				{
+					break;
+				}
+				acc = acc * 10L + (ch - '0');
+				pos++;
+			}
+			value = acc;
+			return true;
 		}
 
 		private static void SleepInterruptible(int totalMs, Func<bool> shouldStop)

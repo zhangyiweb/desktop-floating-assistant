@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -32,6 +32,40 @@ namespace ClashTunWidget
 				Width = w;
 				Height = h;
 			}
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct BITMAPINFOHEADER
+		{
+			public int biSize;
+
+			public int biWidth;
+
+			public int biHeight;
+
+			public short biPlanes;
+
+			public short biBitCount;
+
+			public int biCompression;
+
+			public int biSizeImage;
+
+			public int biXPelsPerMeter;
+
+			public int biYPelsPerMeter;
+
+			public int biClrUsed;
+
+			public int biClrImportant;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		public struct BITMAPINFO
+		{
+			public BITMAPINFOHEADER bmiHeader;
+
+			public int bmiColors;
 		}
 
 		[StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -253,6 +287,12 @@ namespace ClashTunWidget
 
 		[DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)]
 		public static extern bool DeleteObject(IntPtr hObject);
+
+		[DllImport("gdi32.dll", SetLastError = true)]
+		public static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFO pbmi, uint iUsage, out IntPtr ppvBits, IntPtr hSection, uint dwOffset);
+
+		[DllImport("kernel32.dll", EntryPoint = "RtlZeroMemory")]
+		public static extern void ZeroMemory(IntPtr dest, IntPtr size);
 
 		[DllImport("user32.dll", SetLastError = true)]
 		public static extern bool DestroyIcon(IntPtr hIcon);

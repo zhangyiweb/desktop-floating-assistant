@@ -54,6 +54,16 @@ namespace ClashTunWidget
 
 		private readonly HardwareMonitor _hwMon = new HardwareMonitor();
 
+		private readonly LayeredSurface _layeredSurface = new LayeredSurface();
+
+		private readonly ManualResetEvent _stopEvent = new ManualResetEvent(false);
+
+		private Bitmap _cardShellBmp;
+
+		private string _cardShellKey = "";
+
+		private long _lastResizeRenderTicks;
+
 		private float _scale = 1f;
 
 		private int _cardW;
@@ -682,6 +692,7 @@ namespace ClashTunWidget
 		protected override void OnFormClosing(FormClosingEventArgs e)
 		{
 			_stopping = true;
+			try { _stopEvent.Set(); } catch { }
 			_animTimer.Stop();
 			_pollTimer.Stop();
 			_winTimer.Stop();
@@ -689,6 +700,13 @@ namespace ClashTunWidget
 			_caretTimer.Stop();
 			_taskbar.Dispose();
 			_hwMon.Dispose();
+			_layeredSurface.Dispose();
+			if (_cardShellBmp != null)
+			{
+				try { _cardShellBmp.Dispose(); } catch { }
+				_cardShellBmp = null;
+			}
+			try { _stopEvent.Dispose(); } catch { }
 			if (_trayIcon != null)
 			{
 				_trayIcon.Visible = false;
@@ -701,6 +719,7 @@ namespace ClashTunWidget
 				_lastTrayIcon = null;
 			}
 			DesktopTools.DisposeAll();
+			GdiCache.DisposeAll();
 			base.OnFormClosing(e);
 		}
 
@@ -1928,22 +1947,35 @@ namespace ClashTunWidget
 
 		private void HardwareWorker()
 		{
-			_hwMon.Sample();
-			int num = 0;
 			while (!_stopping)
 			{
-				Thread.Sleep(250);
-				num += 250;
-				if (num < 1000)
+				if (_stopEvent.WaitOne(1000))
 				{
-					continue;
+					break;
 				}
-				num = 0;
 				if (_stopping || base.IsDisposed)
 				{
 					break;
 				}
-				_hwMon.Sample();
+				bool visible = false;
+				try
+				{
+					visible = base.IsHandleCreated && base.Visible;
+				}
+				catch
+				{
+				}
+				if (!visible)
+				{
+					continue;
+				}
+				bool needHw = _settings.HardwareMode;
+				bool needSysNet = !needHw && !IsTunActiveMode;
+				if (!needHw && !needSysNet)
+				{
+					continue;
+				}
+				_hwMon.Sample(needHw, needSysNet);
 				int c = _hwMon.CpuPercent;
 				int g = _hwMon.GpuPercent;
 				int r = _hwMon.RamPercent;
@@ -1951,8 +1983,12 @@ namespace ClashTunWidget
 				double rt = _hwMon.RamTotalGb;
 				long su = _hwMon.SysUpBytesPerSec;
 				long sd = _hwMon.SysDownBytesPerSec;
-				bool hwChanged = c != _cpuPct || g != _gpuPct || r != _ramPct;
-				bool sysNetChanged = FormatSpeed(su) != FormatSpeed(_sysUpBytes) || FormatSpeed(sd) != FormatSpeed(_sysDownBytes);
+				bool hwChanged = needHw && (c != _cpuPct || g != _gpuPct || r != _ramPct);
+				bool sysNetChanged = needSysNet && (FormatSpeed(su) != FormatSpeed(_sysUpBytes) || FormatSpeed(sd) != FormatSpeed(_sysDownBytes));
+				if (!hwChanged && !sysNetChanged)
+				{
+					continue;
+				}
 				if (!base.IsHandleCreated || _stopping || base.IsDisposed)
 				{
 					continue;
@@ -1963,13 +1999,19 @@ namespace ClashTunWidget
 					{
 						if (!_stopping && !base.IsDisposed)
 						{
-							_cpuPct = c;
-							_gpuPct = g;
-							_ramPct = r;
-							_ramUsedGb = ru;
-							_ramTotalGb = rt;
-							_sysUpBytes = su;
-							_sysDownBytes = sd;
+							if (needHw)
+							{
+								_cpuPct = c;
+								_gpuPct = g;
+								_ramPct = r;
+								_ramUsedGb = ru;
+								_ramTotalGb = rt;
+							}
+							if (needSysNet)
+							{
+								_sysUpBytes = su;
+								_sysDownBytes = sd;
+							}
 							if ((_settings.HardwareMode && hwChanged) || (!_settings.HardwareMode && !IsTunActiveMode && sysNetChanged))
 							{
 								RenderLayered();
@@ -1992,6 +2034,12 @@ namespace ClashTunWidget
 			_panelMode = ((_panelMode != PanelMode.Windows) ? PanelMode.Windows : PanelMode.None);
 			_settings.ShowWindowBar = _panelMode == PanelMode.Windows;
 			_miToggleWinBar.Checked = _panelMode == PanelMode.Windows;
+			if (_panelMode == PanelMode.Windows)
+			{
+				RefreshTaskbarWindows(true);
+				SaveLayoutSettings();
+				return;
+			}
 			UpdatePanelDirection();
 			UpdateScaleAndGeometry(true);
 			LayoutWindowButtonRects();
@@ -2060,6 +2108,10 @@ namespace ClashTunWidget
 		private void RefreshTaskbarWindows(bool forceRedraw)
 		{
 			if (_stopping || base.IsDisposed || !base.IsHandleCreated || _dragging || _resizing || _reorderingWin)
+			{
+				return;
+			}
+			if (!forceRedraw && (_panelMode != PanelMode.Windows || !base.Visible))
 			{
 				return;
 			}
@@ -2431,6 +2483,11 @@ namespace ClashTunWidget
 								}
 								bool flag = hasClash != _hasClash || _connected != st.Connected || _proxyMode != st.ProxyMode;
 								_connected = st.Connected;
+								int desiredPoll = _connected ? 2500 : 8000;
+								if (_pollTimer != null && _pollTimer.Interval != desiredPoll)
+								{
+									_pollTimer.Interval = desiredPoll;
+								}
 								_proxyMode = st.ProxyMode ?? "rule";
 								if (!_isToggling && _tunEnabled != st.TunEnabled)
 								{
@@ -3005,7 +3062,12 @@ namespace ClashTunWidget
 					base.Location = new Point(num8, num9);
 					ClampToScreen();
 					LayoutWindowButtonRects();
-					RenderLayered();
+					long nowT = Stopwatch.GetTimestamp();
+					if ((double)(nowT - _lastResizeRenderTicks) * 1000.0 / (double)Stopwatch.Frequency >= 12.0)
+					{
+						_lastResizeRenderTicks = nowT;
+						RenderLayered();
+					}
 				}
 				return;
 			}
@@ -3390,15 +3452,22 @@ namespace ClashTunWidget
 			{
 				return;
 			}
+			if (_layeredSurface.EnsureSize(base.Width, base.Height))
+			{
+				Graphics graphics = _layeredSurface.Graphics;
+				DrawWidget(graphics);
+				_layeredSurface.Present(base.Handle, base.Left, base.Top, WindowConstantAlpha());
+				return;
+			}
 			using (Bitmap bitmap = new Bitmap(base.Width, base.Height, PixelFormat.Format32bppPArgb))
 			{
-				using (Graphics graphics = Graphics.FromImage(bitmap))
+				using (Graphics graphics2 = Graphics.FromImage(bitmap))
 				{
-					graphics.SmoothingMode = SmoothingMode.AntiAlias;
-					graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-					graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-					graphics.Clear(Color.Transparent);
-					DrawWidget(graphics);
+					graphics2.SmoothingMode = SmoothingMode.AntiAlias;
+					graphics2.PixelOffsetMode = PixelOffsetMode.HighQuality;
+					graphics2.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+					graphics2.Clear(Color.Transparent);
+					DrawWidget(graphics2);
 				}
 				ApplyLayeredBitmap(bitmap);
 			}
@@ -3420,46 +3489,74 @@ namespace ClashTunWidget
 			return (byte)Math.Max(180, Math.Min(255, val2));
 		}
 
+		private void EnsureCardShellCached(ThemePalette currentTheme, RectangleF cardRect, bool flag2, bool flag3)
+		{
+			string key = base.Width + "x" + base.Height + "|" + currentTheme.Id + "|" + _settings.OpacityPercent + "|" + (flag2 ? "1" : "0") + "|" + (IsCompactHeader ? "1" : "0") + "|" + (_hoverCard ? "1" : "0") + "|" + (flag3 ? "1" : "0");
+			if (_cardShellBmp != null && _cardShellKey == key)
+			{
+				return;
+			}
+			if (_cardShellBmp != null)
+			{
+				try { _cardShellBmp.Dispose(); } catch { }
+				_cardShellBmp = null;
+			}
+			Bitmap bmp = new Bitmap(base.Width, base.Height, PixelFormat.Format32bppPArgb);
+			using (Graphics g = Graphics.FromImage(bmp))
+			{
+				g.SmoothingMode = SmoothingMode.AntiAlias;
+				g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+				g.Clear(Color.Transparent);
+				bool flag = !currentTheme.IsLight;
+				float radius = ((flag2 || IsCompactHeader) ? Sf(14f) : (cardRect.Height / 2f));
+				double num = 0.45 + 0.55 * ((double)_settings.OpacityPercent / 100.0);
+				for (int num2 = 4; num2 >= 1; num2--)
+				{
+					float num3 = Sf((float)num2 * 1.15f);
+					float num4 = Sf((float)num2 * 0.7f + 0.5f);
+					RectangleF rect = new RectangleF(cardRect.X - num3 * 0.45f, cardRect.Y + num4 - num3 * 0.15f, cardRect.Width + num3 * 0.9f, cardRect.Height + num3 * 0.55f);
+					int num5 = (flag ? (12 + (5 - num2) * 6) : (8 + (5 - num2) * 5));
+					int alpha = Math.Max(3, (int)Math.Round((double)num5 * num));
+					float radius2 = ((flag2 || IsCompactHeader) ? Math.Min(Sf(16f), rect.Height / 2f) : (rect.Height / 2f));
+					using (GraphicsPath path = CreateRoundedRect(rect, radius2))
+					{
+						g.FillPath(GdiCache.GetBrush(Color.FromArgb(alpha, 0, 0, 0)), path);
+					}
+				}
+				using (GraphicsPath path2 = CreateRoundedRect(cardRect, radius))
+				{
+					int alpha2 = GlassAlpha(_hoverCard ? 250 : 244);
+					int alpha3 = GlassAlpha(_hoverCard ? 252 : 246);
+					Color color = Color.FromArgb(alpha2, currentTheme.CardTop);
+					Color color2 = Color.FromArgb(alpha3, currentTheme.CardBottom);
+					using (LinearGradientBrush brush2 = new LinearGradientBrush(cardRect, color, color2, LinearGradientMode.Vertical))
+					{
+						g.FillPath(brush2, path2);
+					}
+					Color color3 = (flag3 ? Color.FromArgb(175, currentTheme.AccentBright) : (_hoverCard ? currentTheme.CardBorderHover : currentTheme.CardBorder));
+					g.DrawPath(GdiCache.GetPen(color3, Math.Max(1f, Sf(flag3 ? 1.3f : 1f))), path2);
+				}
+			}
+			_cardShellBmp = bmp;
+			_cardShellKey = key;
+		}
+
 		private void DrawWidget(Graphics g)
 		{
 			ThemePalette currentTheme = CurrentTheme;
-			bool flag = !currentTheme.IsLight;
 			RectangleF cardRect = GetCardRect();
 			bool flag2 = _panelMode != PanelMode.None;
-			float radius = ((flag2 || IsCompactHeader) ? Sf(14f) : (cardRect.Height / 2f));
-			double num = 0.45 + 0.55 * ((double)_settings.OpacityPercent / 100.0);
-			for (int num2 = 4; num2 >= 1; num2--)
+			bool flag3 = _resizing || _hoverResizeEdge != ResizeEdge.None;
+			EnsureCardShellCached(currentTheme, cardRect, flag2, flag3);
+			if (_cardShellBmp != null)
 			{
-				float num3 = Sf((float)num2 * 1.15f);
-				float num4 = Sf((float)num2 * 0.7f + 0.5f);
-				RectangleF rect = new RectangleF(cardRect.X - num3 * 0.45f, cardRect.Y + num4 - num3 * 0.15f, cardRect.Width + num3 * 0.9f, cardRect.Height + num3 * 0.55f);
-				int num5 = (flag ? (12 + (5 - num2) * 6) : (8 + (5 - num2) * 5));
-				int alpha = Math.Max(3, (int)Math.Round((double)num5 * num));
-				float radius2 = ((flag2 || IsCompactHeader) ? Math.Min(Sf(16f), rect.Height / 2f) : (rect.Height / 2f));
-				using (GraphicsPath path = CreateRoundedRect(rect, radius2))
-				{
-					using (SolidBrush brush = new SolidBrush(Color.FromArgb(alpha, 0, 0, 0)))
-					{
-						g.FillPath(brush, path);
-					}
-				}
+				g.CompositingMode = CompositingMode.SourceCopy;
+				g.DrawImageUnscaled(_cardShellBmp, 0, 0);
+				g.CompositingMode = CompositingMode.SourceOver;
 			}
-			using (GraphicsPath path2 = CreateRoundedRect(cardRect, radius))
+			else
 			{
-				int alpha2 = GlassAlpha(_hoverCard ? 250 : 244);
-				int alpha3 = GlassAlpha(_hoverCard ? 252 : 246);
-				Color color = Color.FromArgb(alpha2, currentTheme.CardTop);
-				Color color2 = Color.FromArgb(alpha3, currentTheme.CardBottom);
-				using (LinearGradientBrush brush2 = new LinearGradientBrush(cardRect, color, color2, LinearGradientMode.Vertical))
-				{
-					g.FillPath(brush2, path2);
-				}
-				bool flag3 = _resizing || _hoverResizeEdge != ResizeEdge.None;
-				Color color3 = (flag3 ? Color.FromArgb(175, currentTheme.AccentBright) : (_hoverCard ? currentTheme.CardBorderHover : currentTheme.CardBorder));
-				using (Pen pen = new Pen(color3, Math.Max(1f, Sf(flag3 ? 1.3f : 1f))))
-				{
-					g.DrawPath(pen, path2);
-				}
+				_layeredSurface.ClearFast();
 			}
 			if (flag2)
 			{
@@ -4464,297 +4561,144 @@ namespace ClashTunWidget
 			{
 				float num24 = hdr.Y + num + Sf(1f);
 				float num25 = hdr.Height - num - Sf(5f);
-				using (Pen pen6 = new Pen(th.Divider, Math.Max(1f, Sf(1f))))
-				{
-					g.DrawLine(pen6, hdr.X + Sf(10f), num24 - Sf(1f), hdr.Right - Sf(10f), num24 - Sf(1f));
-				}
+				g.DrawLine(GdiCache.GetPen(th.Divider, Math.Max(1f, Sf(1f))), hdr.X + Sf(10f), num24 - Sf(1f), hdr.Right - Sf(10f), num24 - Sf(1f));
 				if (!hardwareMode && _isConfiguringSync)
 				{
-					using (Font font3 = new Font("Microsoft YaHei UI", Sf(10.2f), FontStyle.Regular, GraphicsUnit.Pixel))
-					{
-						using (SolidBrush brush13 = new SolidBrush(th.AccentBright))
-						{
-							StringFormat stringFormat3 = new StringFormat();
-							stringFormat3.Alignment = StringAlignment.Center;
-							stringFormat3.LineAlignment = StringAlignment.Center;
-							using (StringFormat format3 = stringFormat3)
-							{
-								g.DrawString("正在配置同步...", font3, brush13, new RectangleF(hdr.X + Sf(8f), num24, hdr.Width - Sf(16f), num25), format3);
-								return;
-							}
-						}
-					}
+					g.DrawString("正在配置同步...", GdiCache.GetFont("Microsoft YaHei UI", Sf(10.2f), FontStyle.Regular), GdiCache.GetBrush(th.AccentBright), new RectangleF(hdr.X + Sf(8f), num24, hdr.Width - Sf(16f), num25), GdiCache.SfCenter);
+					return;
 				}
-				using (Font font5 = new Font("Consolas", Sf(10f), FontStyle.Regular, GraphicsUnit.Pixel))
+				Font font5 = GdiCache.GetFont("Consolas", Sf(10f), FontStyle.Regular);
+				Font font4 = GdiCache.GetFont("Consolas", Sf(10f), FontStyle.Bold);
+				SolidBrush brush14 = GdiCache.GetBrush(hardwareMode ? color12 : uploadColor);
+				SolidBrush brush15 = GdiCache.GetBrush(hardwareMode ? color13 : downloadColor);
+				SolidBrush brush16 = GdiCache.GetBrush(hardwareMode ? color14 : textPrimary);
+				float num26 = hdr.X + Sf(11f);
+				float num27 = hdr.Width - Sf(22f);
+				if (hardwareMode)
 				{
-					using (Font font4 = new Font("Consolas", Sf(10f), FontStyle.Bold, GraphicsUnit.Pixel))
-					{
-						using (SolidBrush brush14 = new SolidBrush(hardwareMode ? color12 : uploadColor))
-						{
-							using (SolidBrush brush15 = new SolidBrush(hardwareMode ? color13 : downloadColor))
-							{
-								using (SolidBrush brush16 = new SolidBrush(hardwareMode ? color14 : textPrimary))
-								{
-									StringFormat stringFormat4 = new StringFormat();
-									stringFormat4.Alignment = StringAlignment.Near;
-									stringFormat4.LineAlignment = StringAlignment.Center;
-									using (StringFormat format4 = stringFormat4)
-									{
-										StringFormat stringFormat5 = new StringFormat();
-										stringFormat5.Alignment = StringAlignment.Center;
-										stringFormat5.LineAlignment = StringAlignment.Center;
-										using (StringFormat format5 = stringFormat5)
-										{
-											StringFormat stringFormat6 = new StringFormat();
-											stringFormat6.Alignment = StringAlignment.Far;
-											stringFormat6.LineAlignment = StringAlignment.Center;
-											using (StringFormat format6 = stringFormat6)
-											{
-												float num26 = hdr.X + Sf(11f);
-												float num27 = hdr.Width - Sf(22f);
-												if (hardwareMode)
-												{
-													g.DrawString("CPU " + text4, font4, brush14, new RectangleF(num26, num24, num27 * 0.36f, num25), format4);
-													g.DrawString("GPU " + text5, font4, brush15, new RectangleF(num26 + num27 * 0.32f, num24, num27 * 0.36f, num25), format5);
-													g.DrawString("RAM " + text6, font4, brush16, new RectangleF(num26 + num27 * 0.64f, num24, num27 * 0.36f, num25), format6);
-												}
-												else if (isTunActiveMode)
-												{
-													g.DrawString("↑" + text, font5, brush14, new RectangleF(num26, num24, num27 * 0.36f, num25), format4);
-													g.DrawString("↓" + text2, font5, brush15, new RectangleF(num26 + num27 * 0.32f, num24, num27 * 0.36f, num25), format5);
-													g.DrawString(text3, font4, brush16, new RectangleF(num26 + num27 * 0.64f, num24, num27 * 0.36f, num25), format6);
-												}
-												else
-												{
-													g.DrawString("↑ " + text, font5, brush14, new RectangleF(num26, num24, num27 * 0.5f, num25), format5);
-													g.DrawString("↓ " + text2, font5, brush15, new RectangleF(num26 + num27 * 0.5f, num24, num27 * 0.5f, num25), format5);
-												}
-												return;
-											}
-										}
-									}
-								}
-							}
-						}
-					}
+					g.DrawString("CPU " + text4, font4, brush14, new RectangleF(num26, num24, num27 * 0.36f, num25), GdiCache.SfLeftCenter);
+					g.DrawString("GPU " + text5, font4, brush15, new RectangleF(num26 + num27 * 0.32f, num24, num27 * 0.36f, num25), GdiCache.SfCenter);
+					g.DrawString("RAM " + text6, font4, brush16, new RectangleF(num26 + num27 * 0.64f, num24, num27 * 0.36f, num25), GdiCache.SfRightCenter);
 				}
+				else if (isTunActiveMode)
+				{
+					g.DrawString("↑" + text, font5, brush14, new RectangleF(num26, num24, num27 * 0.36f, num25), GdiCache.SfLeftCenter);
+					g.DrawString("↓" + text2, font5, brush15, new RectangleF(num26 + num27 * 0.32f, num24, num27 * 0.36f, num25), GdiCache.SfCenter);
+					g.DrawString(text3, font4, brush16, new RectangleF(num26 + num27 * 0.64f, num24, num27 * 0.36f, num25), GdiCache.SfRightCenter);
+				}
+				else
+				{
+					g.DrawString("↑ " + text, font5, brush14, new RectangleF(num26, num24, num27 * 0.5f, num25), GdiCache.SfCenter);
+					g.DrawString("↓ " + text2, font5, brush15, new RectangleF(num26 + num27 * 0.5f, num24, num27 * 0.5f, num25), GdiCache.SfCenter);
+				}
+				return;
 			}
 			float num28 = (VisibleTunSwitch ? (hdr.X + Sf(104.5f)) : (hdr.X + Sf(6f)));
-			using (Pen pen7 = new Pen(divider, Math.Max(1f, Sf(1f))))
+			Pen pen7 = GdiCache.GetPen(divider, Math.Max(1f, Sf(1f)));
+			if (VisibleTunSwitch)
 			{
-				if (VisibleTunSwitch)
-				{
-					g.DrawLine(pen7, num28, hdr.Y + Sf(9f), num28, hdr.Bottom - Sf(9f));
-				}
-				if (hasAnyRightBtn)
-				{
-					g.DrawLine(pen7, div3X, hdr.Y + Sf(9f), div3X, hdr.Bottom - Sf(9f));
-				}
+				g.DrawLine(pen7, num28, hdr.Y + Sf(9f), num28, hdr.Bottom - Sf(9f));
+			}
+			if (hasAnyRightBtn)
+			{
+				g.DrawLine(pen7, div3X, hdr.Y + Sf(9f), div3X, hdr.Bottom - Sf(9f));
 			}
 			float num29 = num28 + Sf(6f);
 			float num30 = div3X - num28 - Sf(12f);
 			if (!hardwareMode && _isConfiguringSync)
 			{
-				using (Font font6 = new Font("Microsoft YaHei UI", Sf(10.8f), FontStyle.Regular, GraphicsUnit.Pixel))
-				{
-					using (SolidBrush brush17 = new SolidBrush(th.AccentBright))
-					{
-						StringFormat stringFormat7 = new StringFormat();
-						stringFormat7.Alignment = StringAlignment.Center;
-						stringFormat7.LineAlignment = StringAlignment.Center;
-						using (StringFormat format7 = stringFormat7)
-						{
-							g.DrawString("正在配置同步...", font6, brush17, new RectangleF(num29, hdr.Y, num30, hdr.Height), format7);
-							return;
-						}
-					}
-				}
+				g.DrawString("正在配置同步...", GdiCache.GetFont("Microsoft YaHei UI", Sf(10.8f), FontStyle.Regular), GdiCache.GetBrush(th.AccentBright), new RectangleF(num29, hdr.Y, num30, hdr.Height), GdiCache.SfCenter);
+				return;
 			}
 			if (!flag5)
 			{
 				if (num30 >= Sf(165f))
 				{
-					using (Font font7 = new Font("Consolas", Sf(11.4f), FontStyle.Regular, GraphicsUnit.Pixel))
-					{
-						using (SolidBrush brush18 = new SolidBrush(uploadColor))
-						{
-							using (SolidBrush brush19 = new SolidBrush(downloadColor))
-							{
-								StringFormat stringFormat8 = new StringFormat();
-								stringFormat8.Alignment = StringAlignment.Center;
-								stringFormat8.LineAlignment = StringAlignment.Center;
-								using (StringFormat format8 = stringFormat8)
-								{
-									float num31 = num30 / 2f;
-									g.DrawString("↑ " + text, font7, brush18, new RectangleF(num29, hdr.Y, num31, hdr.Height), format8);
-									g.DrawString("↓ " + text2, font7, brush19, new RectangleF(num29 + num31, hdr.Y, num31, hdr.Height), format8);
-									return;
-								}
-							}
-						}
-					}
+					Font font7 = GdiCache.GetFont("Consolas", Sf(11.4f), FontStyle.Regular);
+					float num31 = num30 / 2f;
+					g.DrawString("↑ " + text, font7, GdiCache.GetBrush(uploadColor), new RectangleF(num29, hdr.Y, num31, hdr.Height), GdiCache.SfCenter);
+					g.DrawString("↓ " + text2, font7, GdiCache.GetBrush(downloadColor), new RectangleF(num29 + num31, hdr.Y, num31, hdr.Height), GdiCache.SfCenter);
+					return;
 				}
 				float num32 = Math.Min(num30, Sf(76f));
 				float num33 = num29 + (num30 - num32) / 2f;
-				using (Font font8 = new Font("Segoe UI", Sf(10.2f), FontStyle.Bold, GraphicsUnit.Pixel))
-				{
-					using (Font font9 = new Font("Consolas", Sf(10.8f), FontStyle.Regular, GraphicsUnit.Pixel))
-					{
-						using (SolidBrush brush20 = new SolidBrush(uploadColor))
-						{
-							using (SolidBrush brush22 = new SolidBrush(downloadColor))
-							{
-								using (SolidBrush brush21 = new SolidBrush(textSecondary))
-								{
-									StringFormat stringFormat9 = new StringFormat(StringFormat.GenericTypographic);
-									stringFormat9.Alignment = StringAlignment.Near;
-									stringFormat9.LineAlignment = StringAlignment.Center;
-									using (StringFormat format9 = stringFormat9)
-									{
-										StringFormat stringFormat10 = new StringFormat(StringFormat.GenericTypographic);
-										stringFormat10.Alignment = StringAlignment.Far;
-										stringFormat10.LineAlignment = StringAlignment.Center;
-										using (StringFormat format10 = stringFormat10)
-										{
-											float num34 = Sf(15f);
-											float num35 = hdr.Y + Sf(4.5f);
-											float num36 = hdr.Y + Sf(20.5f);
-											float num37 = Sf(11f);
-											g.DrawString("↑", font8, brush20, new RectangleF(num33, num35, num37, num34), format9);
-											g.DrawString(text, font9, brush21, new RectangleF(num33 + num37, num35, num32 - num37, num34), format10);
-											g.DrawString("↓", font8, brush22, new RectangleF(num33, num36, num37, num34), format9);
-											g.DrawString(text2, font9, brush21, new RectangleF(num33 + num37, num36, num32 - num37, num34), format10);
-											return;
-										}
-									}
-								}
-							}
-						}
-					}
-				}
+				Font font8 = GdiCache.GetFont("Segoe UI", Sf(10.2f), FontStyle.Bold);
+				Font font9 = GdiCache.GetFont("Consolas", Sf(10.8f), FontStyle.Regular);
+				SolidBrush brush21 = GdiCache.GetBrush(textSecondary);
+				float num34 = Sf(15f);
+				float num35 = hdr.Y + Sf(4.5f);
+				float num36 = hdr.Y + Sf(20.5f);
+				float num37 = Sf(11f);
+				g.DrawString("↑", font8, GdiCache.GetBrush(uploadColor), new RectangleF(num33, num35, num37, num34), GdiCache.SfTypoNear);
+				g.DrawString(text, font9, brush21, new RectangleF(num33 + num37, num35, num32 - num37, num34), GdiCache.SfTypoFar);
+				g.DrawString("↓", font8, GdiCache.GetBrush(downloadColor), new RectangleF(num33, num36, num37, num34), GdiCache.SfTypoNear);
+				g.DrawString(text2, font9, brush21, new RectangleF(num33 + num37, num36, num32 - num37, num34), GdiCache.SfTypoFar);
+				return;
 			}
 			if (num30 >= Sf(290f))
 			{
 				float num38 = num29 + num30 * 0.58f;
-				using (Pen pen8 = new Pen(divider, Math.Max(1f, Sf(1f))))
+				g.DrawLine(pen7, num38, hdr.Y + Sf(10f), num38, hdr.Bottom - Sf(10f));
+				Font font11 = GdiCache.GetFont("Consolas", Sf(11.4f), FontStyle.Regular);
+				Font font10 = GdiCache.GetFont("Consolas", Sf(11.4f), FontStyle.Bold);
+				SolidBrush brush23 = GdiCache.GetBrush(hardwareMode ? color12 : uploadColor);
+				SolidBrush brush24 = GdiCache.GetBrush(hardwareMode ? color13 : downloadColor);
+				SolidBrush brush25 = GdiCache.GetBrush(hardwareMode ? color14 : textPrimary);
+				float num39 = (num38 - num29 - Sf(8f)) / 2f;
+				float num40 = num38 + Sf(8f);
+				float num41 = div3X - Sf(6f) - num40;
+				if (hardwareMode)
 				{
-					g.DrawLine(pen8, num38, hdr.Y + Sf(10f), num38, hdr.Bottom - Sf(10f));
+					g.DrawString("CPU " + text4, font10, brush23, new RectangleF(num29, hdr.Y, num39, hdr.Height), GdiCache.SfCenter);
+					g.DrawString("GPU " + text5, font10, brush24, new RectangleF(num29 + num39 + Sf(4f), hdr.Y, num39, hdr.Height), GdiCache.SfCenter);
+					g.DrawString("内存 " + text6, font10, brush25, new RectangleF(num40, hdr.Y, num41, hdr.Height), GdiCache.SfCenter);
 				}
-				using (Font font11 = new Font("Consolas", Sf(11.4f), FontStyle.Regular, GraphicsUnit.Pixel))
+				else
 				{
-					using (Font font10 = new Font("Consolas", Sf(11.4f), FontStyle.Bold, GraphicsUnit.Pixel))
-					{
-						using (SolidBrush brush23 = new SolidBrush(hardwareMode ? color12 : uploadColor))
-						{
-							using (SolidBrush brush24 = new SolidBrush(hardwareMode ? color13 : downloadColor))
-							{
-								using (SolidBrush brush25 = new SolidBrush(hardwareMode ? color14 : textPrimary))
-								{
-									StringFormat stringFormat11 = new StringFormat();
-									stringFormat11.Alignment = StringAlignment.Center;
-									stringFormat11.LineAlignment = StringAlignment.Center;
-									using (StringFormat format11 = stringFormat11)
-									{
-										float num39 = (num38 - num29 - Sf(8f)) / 2f;
-										float num40 = num38 + Sf(8f);
-										float num41 = div3X - Sf(6f) - num40;
-										if (hardwareMode)
-										{
-											g.DrawString("CPU " + text4, font10, brush23, new RectangleF(num29, hdr.Y, num39, hdr.Height), format11);
-											g.DrawString("GPU " + text5, font10, brush24, new RectangleF(num29 + num39 + Sf(4f), hdr.Y, num39, hdr.Height), format11);
-											g.DrawString("内存 " + text6, font10, brush25, new RectangleF(num40, hdr.Y, num41, hdr.Height), format11);
-										}
-										else
-										{
-											g.DrawString("↑ " + text, font11, brush23, new RectangleF(num29, hdr.Y, num39, hdr.Height), format11);
-											g.DrawString("↓ " + text2, font11, brush24, new RectangleF(num29 + num39 + Sf(4f), hdr.Y, num39, hdr.Height), format11);
-											g.DrawString("本次总计  " + text3, font10, brush25, new RectangleF(num40, hdr.Y, num41, hdr.Height), format11);
-										}
-										return;
-									}
-								}
-							}
-						}
-					}
+					g.DrawString("↑ " + text, font11, brush23, new RectangleF(num29, hdr.Y, num39, hdr.Height), GdiCache.SfCenter);
+					g.DrawString("↓ " + text2, font11, brush24, new RectangleF(num29 + num39 + Sf(4f), hdr.Y, num39, hdr.Height), GdiCache.SfCenter);
+					g.DrawString("本次总计  " + text3, font10, brush25, new RectangleF(num40, hdr.Y, num41, hdr.Height), GdiCache.SfCenter);
 				}
+				return;
 			}
 			bool flag6 = num30 < Sf(138f);
 			float num42 = num29 + num30 * (flag6 ? 0.54f : 0.52f);
 			float num43 = num42 - num29 - Sf(4f);
 			float num44 = Math.Min(num43, Sf(flag6 ? 68f : 74f));
 			float num45 = num29 + (num43 - num44) / 2f;
-			using (Font font12 = new Font("Segoe UI", Sf(flag6 ? 9.5f : 10.2f), FontStyle.Bold, GraphicsUnit.Pixel))
+			Font font12 = GdiCache.GetFont("Segoe UI", Sf(flag6 ? 9.5f : 10.2f), FontStyle.Bold);
+			Font font13 = GdiCache.GetFont("Consolas", Sf(flag6 ? 9.8f : 10.8f), hardwareMode ? FontStyle.Bold : FontStyle.Regular);
+			Font font14 = GdiCache.GetFont("Microsoft YaHei UI", Sf(flag6 ? 8.8f : 9.2f), FontStyle.Regular);
+			Font font15 = GdiCache.GetFont("Consolas", Sf(flag6 ? 9.8f : 10.8f), FontStyle.Bold);
+			SolidBrush brush26 = GdiCache.GetBrush(hardwareMode ? color12 : uploadColor);
+			SolidBrush brush28 = GdiCache.GetBrush(hardwareMode ? color13 : downloadColor);
+			SolidBrush brush27 = GdiCache.GetBrush(textSecondary);
+			SolidBrush brush29 = GdiCache.GetBrush(textMuted);
+			SolidBrush brush30 = GdiCache.GetBrush(hardwareMode ? color14 : textPrimary);
+			float num46 = Sf(15f);
+			float num47 = hdr.Y + Sf(4.5f);
+			float num48 = hdr.Y + Sf(20.5f);
+			if (hardwareMode)
 			{
-				using (Font font13 = new Font("Consolas", Sf(flag6 ? 9.8f : 10.8f), hardwareMode ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel))
-				{
-					using (Font font14 = new Font("Microsoft YaHei UI", Sf(flag6 ? 8.8f : 9.2f), FontStyle.Regular, GraphicsUnit.Pixel))
-					{
-						using (Font font15 = new Font("Consolas", Sf(flag6 ? 9.8f : 10.8f), FontStyle.Bold, GraphicsUnit.Pixel))
-						{
-							using (SolidBrush brush26 = new SolidBrush(hardwareMode ? color12 : uploadColor))
-							{
-								using (SolidBrush brush28 = new SolidBrush(hardwareMode ? color13 : downloadColor))
-								{
-									using (SolidBrush brush27 = new SolidBrush(textSecondary))
-									{
-										using (SolidBrush brush29 = new SolidBrush(textMuted))
-										{
-											using (SolidBrush brush30 = new SolidBrush(hardwareMode ? color14 : textPrimary))
-											{
-												StringFormat stringFormat12 = new StringFormat(StringFormat.GenericTypographic);
-												stringFormat12.Alignment = StringAlignment.Near;
-												stringFormat12.LineAlignment = StringAlignment.Center;
-												using (StringFormat format12 = stringFormat12)
-												{
-													StringFormat stringFormat13 = new StringFormat(StringFormat.GenericTypographic);
-													stringFormat13.Alignment = StringAlignment.Far;
-													stringFormat13.LineAlignment = StringAlignment.Center;
-													using (StringFormat format13 = stringFormat13)
-													{
-														StringFormat stringFormat14 = new StringFormat();
-														stringFormat14.Alignment = StringAlignment.Center;
-														stringFormat14.LineAlignment = StringAlignment.Center;
-														using (StringFormat format14 = stringFormat14)
-														{
-															float num46 = Sf(15f);
-															float num47 = hdr.Y + Sf(4.5f);
-															float num48 = hdr.Y + Sf(20.5f);
-															if (hardwareMode)
-															{
-																float num49 = Sf(28f);
-																g.DrawString("CPU", font12, brush26, new RectangleF(num45, num47, num49, num46), format12);
-																g.DrawString(text4, font13, brush27, new RectangleF(num45 + num49, num47, num44 - num49, num46), format13);
-																g.DrawString("GPU", font12, brush28, new RectangleF(num45, num48, num49, num46), format12);
-																g.DrawString(text5, font13, brush27, new RectangleF(num45 + num49, num48, num44 - num49, num46), format13);
-															}
-															else
-															{
-																float num50 = Sf(11f);
-																g.DrawString("↑", font12, brush26, new RectangleF(num45, num47, num50, num46), format12);
-																g.DrawString(text, font13, brush27, new RectangleF(num45 + num50, num47, num44 - num50, num46), format13);
-																g.DrawString("↓", font12, brush28, new RectangleF(num45, num48, num50, num46), format12);
-																g.DrawString(text2, font13, brush27, new RectangleF(num45 + num50, num48, num44 - num50, num46), format13);
-															}
-															using (Pen pen9 = new Pen(divider, Math.Max(1f, Sf(1f))))
-															{
-																g.DrawLine(pen9, num42, hdr.Y + Sf(9f), num42, hdr.Bottom - Sf(9f));
-															}
-															float num51 = num42 + Sf(3f);
-															float num52 = div3X - Sf(3f) - num51;
-															g.DrawString(hardwareMode ? "内存" : (flag6 ? "总计" : "本次总计"), font14, brush29, new RectangleF(num51, num47, num52, num46), format14);
-															g.DrawString(hardwareMode ? text6 : text3, font15, brush30, new RectangleF(num51, num48, num52, num46), format14);
-														}
-													}
-												}
-											}
-										}
-									}
-								}
-							}
-						}
-					}
-				}
+				float num49 = Sf(28f);
+				g.DrawString("CPU", font12, brush26, new RectangleF(num45, num47, num49, num46), GdiCache.SfTypoNear);
+				g.DrawString(text4, font13, brush27, new RectangleF(num45 + num49, num47, num44 - num49, num46), GdiCache.SfTypoFar);
+				g.DrawString("GPU", font12, brush28, new RectangleF(num45, num48, num49, num46), GdiCache.SfTypoNear);
+				g.DrawString(text5, font13, brush27, new RectangleF(num45 + num49, num48, num44 - num49, num46), GdiCache.SfTypoFar);
 			}
+			else
+			{
+				float num50 = Sf(11f);
+				g.DrawString("↑", font12, brush26, new RectangleF(num45, num47, num50, num46), GdiCache.SfTypoNear);
+				g.DrawString(text, font13, brush27, new RectangleF(num45 + num50, num47, num44 - num50, num46), GdiCache.SfTypoFar);
+				g.DrawString("↓", font12, brush28, new RectangleF(num45, num48, num50, num46), GdiCache.SfTypoNear);
+				g.DrawString(text2, font13, brush27, new RectangleF(num45 + num50, num48, num44 - num50, num46), GdiCache.SfTypoFar);
+			}
+			g.DrawLine(pen7, num42, hdr.Y + Sf(9f), num42, hdr.Bottom - Sf(9f));
+			float num51 = num42 + Sf(3f);
+			float num52 = div3X - Sf(3f) - num51;
+			g.DrawString(hardwareMode ? "内存" : (flag6 ? "总计" : "本次总计"), font14, brush29, new RectangleF(num51, num47, num52, num46), GdiCache.SfCenter);
+			g.DrawString(hardwareMode ? text6 : text3, font15, brush30, new RectangleF(num51, num48, num52, num46), GdiCache.SfCenter);
 		}
 
 		private void ApplyLayeredBitmap(Bitmap bitmap)

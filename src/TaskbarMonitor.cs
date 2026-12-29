@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -19,10 +19,16 @@ namespace ClashTunWidget
 
 		private readonly Dictionary<uint, Bitmap> _pidIconCache = new Dictionary<uint, Bitmap>();
 
+		private readonly uint _selfPid = (uint)Process.GetCurrentProcess().Id;
+
+		private readonly StringBuilder _titleSb = new StringBuilder(256);
+
+		private readonly StringBuilder _classSb = new StringBuilder(128);
+
 		public List<TaskbarWindowInfo> Snapshot(IntPtr selfHwnd, int iconPixelSize)
 		{
 			IntPtr fg = NativeMethods.GetForegroundWindow();
-			uint selfPid = (uint)Process.GetCurrentProcess().Id;
+			uint selfPid = _selfPid;
 			Dictionary<IntPtr, TaskbarWindowInfo> foundMap = new Dictionary<IntPtr, TaskbarWindowInfo>();
 			NativeMethods.EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
 			{
@@ -30,7 +36,7 @@ namespace ClashTunWidget
 				{
 					return true;
 				}
-				if (!IsTaskbarWindow(hWnd))
+				if (!IsTaskbarWindow(hWnd, _classSb))
 				{
 					return true;
 				}
@@ -45,9 +51,9 @@ namespace ClashTunWidget
 				{
 					return true;
 				}
-				StringBuilder stringBuilder = new StringBuilder(Math.Min(windowTextLength + 1, 256));
-				NativeMethods.GetWindowText(hWnd, stringBuilder, stringBuilder.Capacity);
-				string text = stringBuilder.ToString().Trim();
+				_titleSb.Clear();
+				NativeMethods.GetWindowText(hWnd, _titleSb, _titleSb.Capacity);
+				string text = _titleSb.ToString().Trim();
 				if (string.IsNullOrEmpty(text))
 				{
 					return true;
@@ -271,7 +277,7 @@ namespace ClashTunWidget
 			return null;
 		}
 
-		private static bool IsTaskbarWindow(IntPtr hWnd)
+		private static bool IsTaskbarWindow(IntPtr hWnd, StringBuilder classSb)
 		{
 			if (!NativeMethods.IsWindowVisible(hWnd))
 			{
@@ -293,9 +299,9 @@ namespace ClashTunWidget
 			{
 				return false;
 			}
-			StringBuilder stringBuilder = new StringBuilder(128);
-			NativeMethods.GetClassName(hWnd, stringBuilder, 128);
-			switch (stringBuilder.ToString())
+			classSb.Clear();
+			NativeMethods.GetClassName(hWnd, classSb, classSb.Capacity);
+			switch (classSb.ToString())
 			{
 			case "Progman":
 			case "WorkerW":

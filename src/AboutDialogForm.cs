@@ -14,7 +14,7 @@ namespace ClashTunWidget
 
 		public const string AppSubName = "Desktop Floating Assistant";
 
-		public const string AppVersion = "v1.2.0";
+		public const string AppVersion = "v1.2.1";
 
 		public const string ReleaseDate = "2026-12-31";
 
@@ -39,6 +39,8 @@ namespace ClashTunWidget
 		private Rectangle _closeRect;
 
 		private Rectangle _btnOkRect;
+
+		private Rectangle _btnCheckUpdateRect;
 
 		private readonly Rectangle[] _contactRowRects = new Rectangle[3];
 
@@ -102,6 +104,7 @@ namespace ClashTunWidget
 
 			_closeRect = new Rectangle(Width - S(36f), S(12f), S(24f), S(24f));
 			_btnOkRect = new Rectangle(Width - S(94f), Height - S(42f), S(76f), S(28f));
+			_btnCheckUpdateRect = new Rectangle(_btnOkRect.Left - S(86f), Height - S(42f), S(78f), S(28f));
 
 			using (GraphicsPath path = DesktopTools.CreateRoundedRect(new RectangleF(0f, 0f, Width, Height), S(14f)))
 			{
@@ -175,6 +178,11 @@ namespace ClashTunWidget
 			{
 				Close();
 			}
+			else if (hit == 3)
+			{
+				Close();
+				AutoUpdateController.CheckForUpdatesAsync(null, true);
+			}
 			else if (hit >= 10 && hit < 13)
 			{
 				CopyContact(hit - 10);
@@ -201,6 +209,10 @@ namespace ClashTunWidget
 			if (_btnOkRect.Contains(pt))
 			{
 				return 2;
+			}
+			if (_btnCheckUpdateRect.Contains(pt))
+			{
+				return 3;
 			}
 			for (int i = 0; i < 3; i++)
 			{
@@ -469,12 +481,23 @@ namespace ClashTunWidget
 				}
 			}
 
-			// Footer line + Close button
+			// Footer line + Check Update + Close button
 			using (Font footFont = new Font("Microsoft YaHei UI", 10f * _dpi, FontStyle.Regular, GraphicsUnit.Pixel))
 			using (SolidBrush footBrush = new SolidBrush(textMuted))
 			{
-				g.DrawString("© 2026 " + DeveloperName + " · 轻量桌面效率助手", footFont, footBrush,
-					new RectangleF(padX + S(2f), _btnOkRect.Y, _btnOkRect.Left - padX - S(10f), _btnOkRect.Height), GdiCache.SfLeftEllipsis);
+				g.DrawString("© 2026 " + DeveloperName, footFont, footBrush,
+					new RectangleF(padX + S(2f), _btnOkRect.Y, _btnCheckUpdateRect.Left - padX - S(8f), _btnOkRect.Height), GdiCache.SfLeftEllipsis);
+			}
+
+			using (GraphicsPath cup = DesktopTools.CreateRoundedRect(_btnCheckUpdateRect, S(7f)))
+			using (SolidBrush cub = new SolidBrush((_hoverId == 3) ? (isLight ? Color.FromArgb(24, 15, 23, 42) : Color.FromArgb(38, 255, 255, 255)) : cardBg))
+			using (Pen cupen = new Pen((_hoverId == 3) ? accentBright : divider, 1f))
+			using (Font cuFont = new Font("Microsoft YaHei UI", 10.5f * _dpi, FontStyle.Bold, GraphicsUnit.Pixel))
+			using (SolidBrush cuFg = new SolidBrush((_hoverId == 3) ? textPrimary : textSecondary))
+			{
+				g.FillPath(cub, cup);
+				g.DrawPath(cupen, cup);
+				g.DrawString("检查更新", cuFont, cuFg, _btnCheckUpdateRect, GdiCache.SfCenter);
 			}
 
 			using (GraphicsPath okp = DesktopTools.CreateRoundedRect(_btnOkRect, S(7f)))

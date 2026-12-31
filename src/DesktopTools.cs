@@ -37,6 +37,8 @@ namespace ClashTunWidget
 
 		private static RectangleF _displayRect = RectangleF.Empty;
 
+		private static RectangleF _updateRect = RectangleF.Empty;
+
 		private static RectangleF _winRect = RectangleF.Empty;
 
 		private static RectangleF _weiboRect = RectangleF.Empty;
@@ -70,6 +72,8 @@ namespace ClashTunWidget
 		private static ToolStripMenuItem _miDisplay;
 
 		private static ToolStripMenuItem _miStartupQuote;
+
+		private static ToolStripMenuItem _miAutoUpdate;
 
 		private static ToolStripMenuItem _miProxyGroup;
 
@@ -153,6 +157,7 @@ namespace ClashTunWidget
 				WifiPasswordController.LoadSettings(key);
 				LanFileTransferController.LoadSettings(key);
 				DisplayControlController.LoadSettings(key);
+				AutoUpdateController.LoadSettings(key);
 			}
 			catch
 			{
@@ -181,6 +186,7 @@ namespace ClashTunWidget
 				WifiPasswordController.SaveSettings(key);
 				LanFileTransferController.SaveSettings(key);
 				DisplayControlController.SaveSettings(key);
+				AutoUpdateController.SaveSettings(key);
 			}
 			catch
 			{
@@ -230,6 +236,10 @@ namespace ClashTunWidget
 			{
 				num += 30;
 			}
+			if (AutoUpdateController.HasUpdate)
+			{
+				num += 30;
+			}
 			return num;
 		}
 
@@ -272,8 +282,16 @@ namespace ClashTunWidget
 			_wifiRect = RectangleF.Empty;
 			_lanTransferRect = RectangleF.Empty;
 			_displayRect = RectangleF.Empty;
+			_updateRect = RectangleF.Empty;
 			float num = 26f * _lastScale;
 			float num2 = 4f * _lastScale;
+			if (AutoUpdateController.HasUpdate)
+			{
+				_updateRect = new RectangleF(cursorX - num, btnY, num, btnH);
+				leftmostX = _updateRect.X;
+				cursorX = _updateRect.X - num2;
+				hasAnyRightBtn = true;
+			}
 			if (DisplayControlController.ShowDisplayBtn)
 			{
 				_displayRect = new RectangleF(cursorX - num, btnY, num, btnH);
@@ -357,6 +375,7 @@ namespace ClashTunWidget
 		{
 			_ownerForm = owner;
 			_toggleVisibilityCallback = toggleCallback;
+			AutoUpdateController.BindOwner(owner, toggleCallback);
 			if (parentMenu == null)
 			{
 				return;
@@ -743,6 +762,32 @@ namespace ClashTunWidget
 				DailyQuoteController.PreviewPreviousQuote(_ownerForm);
 			};
 			toolStripMenuItem11.DropDownItems.Add(toolStripMenuItem13);
+			toolStripMenuItem11.DropDownItems.Add(new ToolStripSeparator());
+			_miAutoUpdate = new ToolStripMenuItem("自动检查更新（GitHub）");
+			_miAutoUpdate.Checked = AutoUpdateController.AutoCheckEnabled;
+			_miAutoUpdate.Click += delegate
+			{
+				AutoUpdateController.AutoCheckEnabled = !AutoUpdateController.AutoCheckEnabled;
+				_miAutoUpdate.Checked = AutoUpdateController.AutoCheckEnabled;
+				if (_toggleVisibilityCallback != null)
+				{
+					_toggleVisibilityCallback("redraw");
+				}
+			};
+			toolStripMenuItem11.DropDownItems.Add(_miAutoUpdate);
+			ToolStripMenuItem miCheckUpdateNow = new ToolStripMenuItem("立即检查更新");
+			miCheckUpdateNow.Click += delegate
+			{
+				try
+				{
+					menu.Close();
+				}
+				catch
+				{
+				}
+				AutoUpdateController.CheckForUpdatesAsync(_ownerForm, true);
+			};
+			toolStripMenuItem11.DropDownItems.Add(miCheckUpdateNow);
 			if (_miShowHideRef != null)
 			{
 				toolStripMenuItem11.DropDownItems.Add(new ToolStripSeparator());
@@ -882,6 +927,10 @@ namespace ClashTunWidget
 			if (_miStartupQuote != null)
 			{
 				_miStartupQuote.Checked = DailyQuoteController.Enabled;
+			}
+			if (_miAutoUpdate != null)
+			{
+				_miAutoUpdate.Checked = AutoUpdateController.AutoCheckEnabled;
 			}
 			if (_miMonitorModeRef != null)
 			{
@@ -1115,6 +1164,10 @@ namespace ClashTunWidget
 			{
 				return 10;
 			}
+			if (AutoUpdateController.HasUpdate && !_updateRect.IsEmpty && RectangleF.Inflate(_updateRect, num, num).Contains(pt2))
+			{
+				return AutoUpdateController.HitHeaderBtn;
+			}
 			int num2 = ScreenRecorderController.HitTestPanel(_ownerForm, pt);
 			if (num2 != 0)
 			{
@@ -1154,6 +1207,11 @@ namespace ClashTunWidget
 			if (num9 != 0)
 			{
 				return num9;
+			}
+			int num10 = AutoUpdateController.HitTestPanel(_ownerForm, pt);
+			if (num10 != 0)
+			{
+				return num10;
 			}
 			return 0;
 		}
@@ -1284,6 +1342,11 @@ namespace ClashTunWidget
 			{
 				text = "屏幕亮度";
 				rectangleF = _displayRect;
+			}
+			else if (_hoverId == AutoUpdateController.HitHeaderBtn && !_updateRect.IsEmpty)
+			{
+				text = AutoUpdateController.HeaderTooltipText;
+				rectangleF = _updateRect;
 			}
 			if (string.IsNullOrEmpty(text) || owner == null || owner.IsDisposed || !owner.Visible)
 			{
@@ -1453,6 +1516,15 @@ namespace ClashTunWidget
 			{
 				DisplayControlController.ExecutePanelButton(id, owner, _toggleVisibilityCallback);
 			}
+			else if (id == AutoUpdateController.HitHeaderBtn)
+			{
+				ScreenRecorderController.OnOtherToolActivated(owner, _toggleVisibilityCallback);
+				AutoUpdateController.ToggleFromHeaderButton(owner, _toggleVisibilityCallback);
+			}
+			else if (id > AutoUpdateController.HitHeaderBtn && id < 1650)
+			{
+				AutoUpdateController.ExecutePanelButton(id, owner, _toggleVisibilityCallback);
+			}
 		}
 
 		public static int GetCustomPanelLogicalHeight(int panelMode, int cardW)
@@ -1475,6 +1547,8 @@ namespace ClashTunWidget
 				return LanFileTransferController.GetLogicalPanelHeight(cardW);
 			case 11:
 				return DisplayControlController.GetLogicalPanelHeight(cardW);
+			case 12:
+				return AutoUpdateController.GetLogicalPanelHeight(cardW);
 			default:
 				return 0;
 			}
@@ -1525,6 +1599,9 @@ namespace ClashTunWidget
 			case 11:
 				DisplayControlController.DrawPanel(g, panelRect, isLight, divider, textPrimary, textSecondary, accent, accentBright, scale, _hoverId);
 				break;
+			case 12:
+				AutoUpdateController.DrawPanel(g, panelRect, isLight, divider, textPrimary, textSecondary, accent, accentBright, scale, _hoverId);
+				break;
 			}
 		}
 
@@ -1538,6 +1615,7 @@ namespace ClashTunWidget
 			WifiPasswordController.SyncWithPanelState(_ownerForm);
 			LanFileTransferController.SyncWithPanelState(_ownerForm);
 			DisplayControlController.SyncWithPanelState(_ownerForm);
+			AutoUpdateController.SyncWithPanelState(_ownerForm);
 			float s = ((scale > 0.1f) ? scale : 1f);
 			if (ShowScreenshotBtn && !_screenshotRect.IsEmpty)
 			{
@@ -1667,6 +1745,16 @@ namespace ClashTunWidget
 				DrawPillButtonBg(g, _displayRect, isDark, dispHighlight, dispHover, divider, dispActColor, dispBrightColor, s);
 				Color dispIconColor = ((dispHighlight || dispHover) ? dispBrightColor : textSecondary);
 				DisplayControlController.DrawHeaderDisplayIcon(g, _displayRect, dispIconColor, dispActive, s);
+			}
+			if (AutoUpdateController.HasUpdate && !_updateRect.IsEmpty)
+			{
+				bool updOpen = AutoUpdateController.IsPanelOpen(_ownerForm);
+				bool updDl = AutoUpdateController.IsDownloading;
+				bool updHover = _hoverId == AutoUpdateController.HitHeaderBtn;
+				Color updActColor = updDl ? Color.FromArgb(14, 165, 233) : Color.FromArgb(16, 185, 129);
+				Color updBrightColor = updDl ? Color.FromArgb(56, 189, 248) : Color.FromArgb(52, 211, 153);
+				DrawPillButtonBg(g, _updateRect, isDark, true, updHover || updOpen, divider, updActColor, updBrightColor, s);
+				AutoUpdateController.DrawHeaderUpdateIcon(g, _updateRect, updBrightColor, updDl, s);
 			}
 		}
 
@@ -2157,6 +2245,7 @@ namespace ClashTunWidget
 			WifiPasswordController.DisposeAll();
 			LanFileTransferController.DisposeAll();
 			DisplayControlController.DisposeAll();
+			AutoUpdateController.DisposeAll();
 			CloseAllPinnedWindows();
 		}
 

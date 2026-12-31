@@ -14,7 +14,7 @@ namespace ClashTunWidget
 
 		public const string AppSubName = "Desktop Floating Assistant";
 
-		public const string AppVersion = "v1.2.2";
+		public const string AppVersion = "v1.2.3";
 
 		public const string ReleaseDate = "2026-12-31";
 

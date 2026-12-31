@@ -73,8 +73,6 @@ namespace ClashTunWidget
 
 		private static ToolStripMenuItem _miStartupQuote;
 
-		private static ToolStripMenuItem _miAutoUpdate;
-
 		private static ToolStripMenuItem _miProxyGroup;
 
 		private static ToolStripMenuItem _miTunToggleRef;
@@ -763,18 +761,6 @@ namespace ClashTunWidget
 			};
 			toolStripMenuItem11.DropDownItems.Add(toolStripMenuItem13);
 			toolStripMenuItem11.DropDownItems.Add(new ToolStripSeparator());
-			_miAutoUpdate = new ToolStripMenuItem("自动检查更新（GitHub）");
-			_miAutoUpdate.Checked = AutoUpdateController.AutoCheckEnabled;
-			_miAutoUpdate.Click += delegate
-			{
-				AutoUpdateController.AutoCheckEnabled = !AutoUpdateController.AutoCheckEnabled;
-				_miAutoUpdate.Checked = AutoUpdateController.AutoCheckEnabled;
-				if (_toggleVisibilityCallback != null)
-				{
-					_toggleVisibilityCallback("redraw");
-				}
-			};
-			toolStripMenuItem11.DropDownItems.Add(_miAutoUpdate);
 			ToolStripMenuItem miCheckUpdateNow = new ToolStripMenuItem("立即检查更新");
 			miCheckUpdateNow.Click += delegate
 			{
@@ -927,10 +913,6 @@ namespace ClashTunWidget
 			if (_miStartupQuote != null)
 			{
 				_miStartupQuote.Checked = DailyQuoteController.Enabled;
-			}
-			if (_miAutoUpdate != null)
-			{
-				_miAutoUpdate.Checked = AutoUpdateController.AutoCheckEnabled;
 			}
 			if (_miMonitorModeRef != null)
 			{

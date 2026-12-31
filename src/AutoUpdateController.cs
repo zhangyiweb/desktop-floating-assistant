@@ -166,34 +166,11 @@ namespace ClashTunWidget
 
 		public static void LoadSettings(RegistryKey key)
 		{
-			if (key == null)
-			{
-				AutoCheckEnabled = true;
-				return;
-			}
-			try
-			{
-				AutoCheckEnabled = Convert.ToInt32(key.GetValue("AutoCheckUpdate", 1)) != 0;
-			}
-			catch
-			{
-				AutoCheckEnabled = true;
-			}
+			AutoCheckEnabled = true;
 		}
 
 		public static void SaveSettings(RegistryKey key)
 		{
-			if (key == null)
-			{
-				return;
-			}
-			try
-			{
-				key.SetValue("AutoCheckUpdate", AutoCheckEnabled ? 1 : 0, RegistryValueKind.DWord);
-			}
-			catch
-			{
-			}
 		}
 
 		public static void BindOwner(Form owner, Action<string> redrawCallback)

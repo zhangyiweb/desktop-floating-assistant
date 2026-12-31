@@ -6,7 +6,7 @@
 
 ## 下载与运行
 
-- **一键直链下载（推荐）**：[点击下载 `DesktopFloatingAssistant.exe`（桌面悬浮助手最新版 v1.2.3）](https://github.com/zhangyiweb/desktop-floating-assistant/releases/latest/download/DesktopFloatingAssistant.exe)
+- **一键直链下载（推荐）**：[点击下载 `DesktopFloatingAssistant.exe`（桌面悬浮助手最新版 v1.2.4）](https://github.com/zhangyiweb/desktop-floating-assistant/releases/latest/download/DesktopFloatingAssistant.exe)
 - **Releases 发布页**：https://github.com/zhangyiweb/desktop-floating-assistant/releases/latest
 - **或从仓库下载中文名版本**：点击仓库中的 `桌面悬浮助手.exe` → 点击右上角 **Download raw file**。
 - **运行环境**：Windows 10 / Windows 11（64 位，系统自带 .NET Framework 4.x 即可直接双击运行，无需安装任何运行库或第三方依赖）。
@@ -80,7 +80,7 @@
 - 右键 **`系统设置`** 可随时开关 **`启动语录特效（联网）`**，或点击 **`预览下一句语录` / `预览上一句语录`** 随时欣赏。
 
 ### 13. GitHub 自动检测与一键静默更新（内置延伸框）
-- **自动检测更新**：启动 5 秒后及每 30 分钟在后台静默检查 GitHub 仓库（同时支持 **GitHub Releases** 与直接推送到 **`main` 分支** 的新版本，无需手动翻网页）。
+- **自动检测更新**：启动 5 秒后及每 5 小时在后台静默检查 GitHub 仓库（同时支持 **GitHub Releases** 与直接推送到 **`main` 分支** 的新版本，无需手动翻网页）。
 - **悬浮条提醒 + 一键升级**：发现新版本时顶栏自动亮起绿色 **`↑`** 更新图标并弹出轻提示；点击展开内置更新延伸框查看更新说明，点击 **`立即更新`** 实时显示下载进度、自动校验可执行文件并无缝替换重启，保留全部个人配置。
 - 可在右键 **`系统设置`** 点击 **`立即检查更新`**，或在 **`关于`** 窗口中手动检查更新。
 

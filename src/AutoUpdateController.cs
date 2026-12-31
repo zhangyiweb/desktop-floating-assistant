@@ -214,7 +214,7 @@ namespace ClashTunWidget
 				if (_periodicTimer == null)
 				{
 					_periodicTimer = new System.Windows.Forms.Timer();
-					_periodicTimer.Interval = 30 * 60 * 1000; // Every 30 minutes
+					_periodicTimer.Interval = 5 * 60 * 60 * 1000; // Every 5 hours
 					_periodicTimer.Tick += delegate
 					{
 						if (AutoCheckEnabled && !IsDownloading)

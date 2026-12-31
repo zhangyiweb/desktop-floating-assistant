@@ -27,7 +27,8 @@ $argsList = @(
     "/r:System.Core.dll",
     "/r:System.Drawing.dll",
     "/r:System.Windows.Forms.dll",
-    "/r:System.Web.Extensions.dll"
+    "/r:System.Web.Extensions.dll",
+    "/r:System.Management.dll"
 )
 
 if (Test-Path $iconPath) {

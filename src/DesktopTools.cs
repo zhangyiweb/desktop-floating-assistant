@@ -35,6 +35,8 @@ namespace ClashTunWidget
 
 		private static RectangleF _lanTransferRect = RectangleF.Empty;
 
+		private static RectangleF _displayRect = RectangleF.Empty;
+
 		private static RectangleF _winRect = RectangleF.Empty;
 
 		private static RectangleF _weiboRect = RectangleF.Empty;
@@ -64,6 +66,8 @@ namespace ClashTunWidget
 		private static ToolStripMenuItem _miWifi;
 
 		private static ToolStripMenuItem _miLanTransfer;
+
+		private static ToolStripMenuItem _miDisplay;
 
 		private static ToolStripMenuItem _miStartupQuote;
 
@@ -100,6 +104,8 @@ namespace ClashTunWidget
 		private static Action<string> _toggleVisibilityCallback;
 
 		private static PixelRulerForm _activeRuler;
+
+		private static AboutDialogForm _activeAboutForm;
 
 		private static readonly List<PinnedImageForm> _pinnedForms = new List<PinnedImageForm>();
 
@@ -146,6 +152,7 @@ namespace ClashTunWidget
 				QuickSitesController.LoadSettings(key);
 				WifiPasswordController.LoadSettings(key);
 				LanFileTransferController.LoadSettings(key);
+				DisplayControlController.LoadSettings(key);
 			}
 			catch
 			{
@@ -173,6 +180,7 @@ namespace ClashTunWidget
 				QuickSitesController.SaveSettings(key);
 				WifiPasswordController.SaveSettings(key);
 				LanFileTransferController.SaveSettings(key);
+				DisplayControlController.SaveSettings(key);
 			}
 			catch
 			{
@@ -218,6 +226,10 @@ namespace ClashTunWidget
 			{
 				num += 30;
 			}
+			if (DisplayControlController.ShowDisplayBtn)
+			{
+				num += 30;
+			}
 			return num;
 		}
 
@@ -259,8 +271,16 @@ namespace ClashTunWidget
 			_quickSitesRect = RectangleF.Empty;
 			_wifiRect = RectangleF.Empty;
 			_lanTransferRect = RectangleF.Empty;
+			_displayRect = RectangleF.Empty;
 			float num = 26f * _lastScale;
 			float num2 = 4f * _lastScale;
+			if (DisplayControlController.ShowDisplayBtn)
+			{
+				_displayRect = new RectangleF(cursorX - num, btnY, num, btnH);
+				leftmostX = _displayRect.X;
+				cursorX = _displayRect.X - num2;
+				hasAnyRightBtn = true;
+			}
 			if (LanFileTransferController.ShowLanTransferBtn)
 			{
 				_lanTransferRect = new RectangleF(cursorX - num, btnY, num, btnH);
@@ -490,6 +510,25 @@ namespace ClashTunWidget
 					_toggleVisibilityCallback("extra");
 				}
 			};
+			_miDisplay = new ToolStripMenuItem("屏幕亮度");
+			_miDisplay.Checked = DisplayControlController.ShowDisplayBtn;
+			_miDisplay.Click += delegate
+			{
+				DisplayControlController.ShowDisplayBtn = !DisplayControlController.ShowDisplayBtn;
+				if (!DisplayControlController.ShowDisplayBtn)
+				{
+					if (_hoverId == 10)
+					{
+						_hoverId = 0;
+					}
+					DisplayControlController.ClosePanel(_ownerForm, null);
+				}
+				SyncMenuChecks();
+				if (_toggleVisibilityCallback != null)
+				{
+					_toggleVisibilityCallback("extra");
+				}
+			};
 			parentMenu.DropDownItems.Add(new ToolStripSeparator());
 			parentMenu.DropDownItems.Add(_miScreenshot);
 			parentMenu.DropDownItems.Add(_miColorPicker);
@@ -500,6 +539,7 @@ namespace ClashTunWidget
 			parentMenu.DropDownItems.Add(_miQuickSites);
 			parentMenu.DropDownItems.Add(_miWifi);
 			parentMenu.DropDownItems.Add(_miLanTransfer);
+			parentMenu.DropDownItems.Add(_miDisplay);
 		}
 
 		public static void OrganizeContextMenu(ContextMenuStrip menu, Form owner)
@@ -729,12 +769,72 @@ namespace ClashTunWidget
 			}
 			menu.Items.Add(toolStripMenuItem10);
 			menu.Items.Add(toolStripMenuItem11);
+			ToolStripMenuItem miAbout = new ToolStripMenuItem("关于");
+			miAbout.Click += delegate
+			{
+				try
+				{
+					menu.Close();
+				}
+				catch
+				{
+				}
+				ShowAboutDialog(_ownerForm);
+			};
+			menu.Items.Add(miAbout);
 			menu.Items.Add(new ToolStripSeparator());
 			if (toolStripMenuItem9 != null)
 			{
 				menu.Items.Add(toolStripMenuItem9);
 			}
 			SyncMenuChecks();
+		}
+
+		public static void ShowAboutDialog(Form owner)
+		{
+			try
+			{
+				if (_activeAboutForm != null && !_activeAboutForm.IsDisposed)
+				{
+					_activeAboutForm.BringToFront();
+					_activeAboutForm.Activate();
+					return;
+				}
+				string themeId = null;
+				if (owner != null)
+				{
+					try
+					{
+						System.Reflection.FieldInfo sf = owner.GetType().GetField("_settings", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+						if (sf != null)
+						{
+							AppSettings st = sf.GetValue(owner) as AppSettings;
+							if (st != null)
+							{
+								themeId = st.ThemeId;
+							}
+						}
+					}
+					catch
+					{
+					}
+				}
+				if (string.IsNullOrEmpty(themeId))
+				{
+					themeId = AppSettings.Load().ThemeId;
+				}
+				ThemePalette palette = ThemePalette.Get(themeId);
+				_activeAboutForm = new AboutDialogForm(palette);
+				_activeAboutForm.FormClosed += delegate
+				{
+					_activeAboutForm = null;
+				};
+				_activeAboutForm.Show();
+				_activeAboutForm.Activate();
+			}
+			catch
+			{
+			}
 		}
 
 		public static void SyncMenuChecks()
@@ -774,6 +874,10 @@ namespace ClashTunWidget
 			if (_miLanTransfer != null)
 			{
 				_miLanTransfer.Checked = LanFileTransferController.ShowLanTransferBtn;
+			}
+			if (_miDisplay != null)
+			{
+				_miDisplay.Checked = DisplayControlController.ShowDisplayBtn;
 			}
 			if (_miStartupQuote != null)
 			{
@@ -1007,6 +1111,10 @@ namespace ClashTunWidget
 			{
 				return 9;
 			}
+			if (DisplayControlController.ShowDisplayBtn && !_displayRect.IsEmpty && RectangleF.Inflate(_displayRect, num, num).Contains(pt2))
+			{
+				return 10;
+			}
 			int num2 = ScreenRecorderController.HitTestPanel(_ownerForm, pt);
 			if (num2 != 0)
 			{
@@ -1042,6 +1150,11 @@ namespace ClashTunWidget
 			{
 				return num8;
 			}
+			int num9 = DisplayControlController.HitTestPanel(_ownerForm, pt);
+			if (num9 != 0)
+			{
+				return num9;
+			}
 			return 0;
 		}
 
@@ -1058,12 +1171,20 @@ namespace ClashTunWidget
 			{
 				ColorStudioController.TryBeginDrag(_ownerForm, _downId, pt);
 			}
+			else if (_downId >= DisplayControlController.HitSliderBrightness && _downId <= DisplayControlController.HitSliderGamma)
+			{
+				DisplayControlController.TryBeginDrag(_ownerForm, _downId, pt);
+			}
 			return _downId != 0;
 		}
 
 		public static bool HandleDragMove(Point pt)
 		{
-			return ColorStudioController.HandleDragMove(pt);
+			if (ColorStudioController.HandleDragMove(pt))
+			{
+				return true;
+			}
+			return DisplayControlController.HandleDragMove(pt);
 		}
 
 		public static bool IsDownOnAnyExtra()
@@ -1159,6 +1280,11 @@ namespace ClashTunWidget
 				text = "局域网快传";
 				rectangleF = _lanTransferRect;
 			}
+			else if (_hoverId == 10 && !_displayRect.IsEmpty)
+			{
+				text = "屏幕亮度";
+				rectangleF = _displayRect;
+			}
 			if (string.IsNullOrEmpty(text) || owner == null || owner.IsDisposed || !owner.Visible)
 			{
 				HideHeaderTooltip(false);
@@ -1227,6 +1353,12 @@ namespace ClashTunWidget
 				_downId = 0;
 				return 0;
 			}
+			if (DisplayControlController.IsDragging)
+			{
+				DisplayControlController.EndDrag();
+				_downId = 0;
+				return 0;
+			}
 			int result = 0;
 			if (isClick && _downId != 0 && HitTestExtra(pt) == _downId)
 			{
@@ -1277,6 +1409,10 @@ namespace ClashTunWidget
 				ScreenRecorderController.OnOtherToolActivated(owner, _toggleVisibilityCallback);
 				LanFileTransferController.ToggleFromHeaderButton(owner, _toggleVisibilityCallback);
 				return;
+			case 10:
+				ScreenRecorderController.OnOtherToolActivated(owner, _toggleVisibilityCallback);
+				DisplayControlController.ToggleFromHeaderButton(owner, _toggleVisibilityCallback);
+				return;
 			case 11:
 			case 12:
 			case 13:
@@ -1313,6 +1449,10 @@ namespace ClashTunWidget
 			{
 				LanFileTransferController.ExecutePanelButton(id, owner, _toggleVisibilityCallback);
 			}
+			else if (id >= 1500 && id < 1600)
+			{
+				DisplayControlController.ExecutePanelButton(id, owner, _toggleVisibilityCallback);
+			}
 		}
 
 		public static int GetCustomPanelLogicalHeight(int panelMode, int cardW)
@@ -1333,6 +1473,8 @@ namespace ClashTunWidget
 				return WifiPasswordController.GetLogicalPanelHeight(cardW);
 			case 10:
 				return LanFileTransferController.GetLogicalPanelHeight(cardW);
+			case 11:
+				return DisplayControlController.GetLogicalPanelHeight(cardW);
 			default:
 				return 0;
 			}
@@ -1347,6 +1489,10 @@ namespace ClashTunWidget
 			if (panelMode == 10)
 			{
 				return LanFileTransferController.HandleMouseWheel(delta, owner);
+			}
+			if (panelMode == 11)
+			{
+				return DisplayControlController.HandleMouseWheel(delta, _hoverId, owner);
 			}
 			return false;
 		}
@@ -1376,6 +1522,9 @@ namespace ClashTunWidget
 			case 10:
 				LanFileTransferController.DrawPanel(g, panelRect, isLight, divider, textPrimary, textSecondary, accent, accentBright, scale, _hoverId);
 				break;
+			case 11:
+				DisplayControlController.DrawPanel(g, panelRect, isLight, divider, textPrimary, textSecondary, accent, accentBright, scale, _hoverId);
+				break;
 			}
 		}
 
@@ -1388,6 +1537,7 @@ namespace ClashTunWidget
 			QuickSitesController.SyncWithPanelState(_ownerForm);
 			WifiPasswordController.SyncWithPanelState(_ownerForm);
 			LanFileTransferController.SyncWithPanelState(_ownerForm);
+			DisplayControlController.SyncWithPanelState(_ownerForm);
 			float s = ((scale > 0.1f) ? scale : 1f);
 			if (ShowScreenshotBtn && !_screenshotRect.IsEmpty)
 			{
@@ -1505,6 +1655,18 @@ namespace ClashTunWidget
 				DrawPillButtonBg(g, _lanTransferRect, isDark, flag18, flag19, divider, activeColor7, color17, s);
 				Color color18 = ((flag18 || flag19) ? color17 : textSecondary);
 				LanFileTransferController.DrawHeaderLanIcon(g, _lanTransferRect, color18, isBusy, s);
+			}
+			if (DisplayControlController.ShowDisplayBtn && !_displayRect.IsEmpty)
+			{
+				bool dispOpen = DisplayControlController.IsPanelOpen(_ownerForm);
+				bool dispActive = DisplayControlController.HasActiveAdjustment;
+				bool dispHighlight = dispOpen || dispActive;
+				bool dispHover = _hoverId == 10;
+				Color dispActColor = Color.FromArgb(245, 158, 11);
+				Color dispBrightColor = Color.FromArgb(251, 191, 36);
+				DrawPillButtonBg(g, _displayRect, isDark, dispHighlight, dispHover, divider, dispActColor, dispBrightColor, s);
+				Color dispIconColor = ((dispHighlight || dispHover) ? dispBrightColor : textSecondary);
+				DisplayControlController.DrawHeaderDisplayIcon(g, _displayRect, dispIconColor, dispActive, s);
 			}
 		}
 
@@ -1976,6 +2138,17 @@ namespace ClashTunWidget
 			{
 			}
 			_activeRuler = null;
+			try
+			{
+				if (_activeAboutForm != null && !_activeAboutForm.IsDisposed)
+				{
+					_activeAboutForm.Close();
+				}
+			}
+			catch
+			{
+			}
+			_activeAboutForm = null;
 			ScreenRecorderController.DisposeAll();
 			CountdownTimerController.DisposeAll();
 			ColorStudioController.DisposeAll();
@@ -1983,6 +2156,7 @@ namespace ClashTunWidget
 			QuickSitesController.DisposeAll();
 			WifiPasswordController.DisposeAll();
 			LanFileTransferController.DisposeAll();
+			DisplayControlController.DisposeAll();
 			CloseAllPinnedWindows();
 		}
 

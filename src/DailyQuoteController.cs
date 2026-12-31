@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -14,7 +14,7 @@ namespace ClashTunWidget
 {
 	internal static class DailyQuoteController
 	{
-		public static bool Enabled = true;
+		public static bool Enabled = false;
 
 		private static readonly List<int> _modeBag = new List<int>();
 
@@ -32,11 +32,12 @@ namespace ClashTunWidget
 		{
 			if (key == null)
 			{
+				Enabled = false;
 				return;
 			}
 			try
 			{
-				object value = key.GetValue("EnableStartupQuote", 1);
+				object value = key.GetValue("EnableStartupQuoteV2", 0);
 				Enabled = Convert.ToInt32(value) != 0;
 				object value2 = key.GetValue("StartupQuoteHistory", null);
 				string text = value2 as string;
@@ -58,7 +59,7 @@ namespace ClashTunWidget
 			}
 			catch
 			{
-				Enabled = true;
+				Enabled = false;
 			}
 		}
 
@@ -70,7 +71,7 @@ namespace ClashTunWidget
 			}
 			try
 			{
-				key.SetValue("EnableStartupQuote", Enabled ? 1 : 0, RegistryValueKind.DWord);
+				key.SetValue("EnableStartupQuoteV2", Enabled ? 1 : 0, RegistryValueKind.DWord);
 				if (_history.Count > 0)
 				{
 					key.SetValue("StartupQuoteHistory", string.Join("\n", _history.ToArray()), RegistryValueKind.String);

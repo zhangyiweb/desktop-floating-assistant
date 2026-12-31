@@ -799,7 +799,7 @@ namespace ClashTunWidget
 				AutoUpdateController.CheckForUpdatesAsync(_ownerForm, true);
 			};
 			menu.Items.Add(miCheckUpdateNow);
-			ToolStripMenuItem miAbout = new ToolStripMenuItem("关于");
+			ToolStripMenuItem miAbout = new ToolStripMenuItem("关于作者");
 			miAbout.Click += delegate
 			{
 				try

@@ -1,9 +1,10 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $srcDir = Join-Path $root "src"
 $outExe = Join-Path $root "桌面悬浮助手.exe"
 $iconPath = Join-Path $srcDir "app.ico"
+$qrPath = Join-Path $srcDir "wechat_pay_qr.png"
 $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 if (-not (Test-Path $csc)) {
@@ -33,6 +34,10 @@ $argsList = @(
 
 if (Test-Path $iconPath) {
     $argsList += "/win32icon:$iconPath"
+}
+
+if (Test-Path $qrPath) {
+    $argsList += "/resource:$qrPath,ClashTunWidget.wechat_pay_qr.png"
 }
 
 $argsList += $files

@@ -1,12 +1,12 @@
 # 桌面悬浮助手 (Desktop Floating Assistant)
 
-一款轻量、高颜值的 Windows 桌面悬浮工具箱，**单文件绿色免安装（仅 ~590 KB）**，内置深色/浅色双主题与高分屏 DPI 自适应，将日常高频的监控、截图、录屏、调色、尺子、定时器、测网速、常用网站书签、Wi-Fi 密码查看、局域网文件快传与屏幕亮度调节全部收进一条极简桌面悬浮条中。
+一款轻量、高颜值的 Windows 桌面悬浮工具箱，**单文件绿色免安装（仅 ~700 KB）**，内置深色/浅色双主题与高分屏 DPI 自适应，将日常高频的监控、截图、录屏、调色、尺子、定时器、测网速、常用网站书签、Wi-Fi 密码查看、局域网文件快传与屏幕亮度调节全部收进一条极简桌面悬浮条中。
 
 ---
 
 ## 下载与运行
 
-- **一键直链下载（推荐）**：[点击下载 `DesktopFloatingAssistant.exe`（桌面悬浮助手最新版 v1.2.4）](https://github.com/zhangyiweb/desktop-floating-assistant/releases/latest/download/DesktopFloatingAssistant.exe)
+- **一键直链下载（推荐）**：[点击下载 `DesktopFloatingAssistant.exe`（桌面悬浮助手最新版 v1.2.5）](https://github.com/zhangyiweb/desktop-floating-assistant/releases/latest/download/DesktopFloatingAssistant.exe)
 - **Releases 发布页**：https://github.com/zhangyiweb/desktop-floating-assistant/releases/latest
 - **或从仓库下载中文名版本**：点击仓库中的 `桌面悬浮助手.exe` → 点击右上角 **Download raw file**。
 - **运行环境**：Windows 10 / Windows 11（64 位，系统自带 .NET Framework 4.x 即可直接双击运行，无需安装任何运行库或第三方依赖）。
@@ -95,7 +95,7 @@
   - `功能按钮`：自由勾选需要显示在顶栏的功能（窗口列表、微博热搜、定时关机、截图、调色板、像素尺子、录屏、定时器、测网速、常用页面、Wi-Fi 密码、局域网快传、屏幕亮度）。
   - `外观与窗口`：主题配色（深色/浅色）、透明度、始终置顶、锁定位置、重置位置与大小。
   - `系统设置`：开机自启、管理员身份重启、启动语录特效开关、预览下一句/上一句语录、立即检查更新、隐藏/显示悬浮窗。
-  - `关于`：查看版本、更新日期、运行环境与开发者联系方式（支持一键复制 QQ / 邮箱 / 微信号）。
+  - `关于`：查看版本、更新日期、运行环境、开发者联系方式（支持一键复制 QQ / 邮箱 / 微信号）与微信赞赏二维码。
 
 ---
 

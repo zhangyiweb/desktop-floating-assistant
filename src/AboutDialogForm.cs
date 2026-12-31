@@ -14,7 +14,7 @@ namespace ClashTunWidget
 
 		public const string AppSubName = "Desktop Floating Assistant";
 
-		public const string AppVersion = "v1.2.4";
+		public const string AppVersion = "v1.2.5";
 
 		public const string ReleaseDate = "2026-12-31";
 
@@ -31,6 +31,8 @@ namespace ClashTunWidget
 		private readonly ThemePalette _theme;
 
 		private readonly Icon _appIcon;
+
+		private readonly Bitmap _wechatQrBmp;
 
 		private readonly string _buildDateText;
 
@@ -81,10 +83,21 @@ namespace ClashTunWidget
 
 			try
 			{
-				string exePath = System.Reflection.Assembly.GetExecutingAssembly().Location;
+				System.Reflection.Assembly asm = System.Reflection.Assembly.GetExecutingAssembly();
+				string exePath = asm.Location;
 				if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
 				{
 					_appIcon = Icon.ExtractAssociatedIcon(exePath);
+				}
+				using (Stream qrStream = asm.GetManifestResourceStream("ClashTunWidget.wechat_pay_qr.png"))
+				{
+					if (qrStream != null)
+					{
+						using (Image tmpImg = Image.FromStream(qrStream))
+						{
+							_wechatQrBmp = new Bitmap(tmpImg);
+						}
+					}
 				}
 			}
 			catch
@@ -95,7 +108,7 @@ namespace ClashTunWidget
 
 			FormBorderStyle = FormBorderStyle.None;
 			StartPosition = FormStartPosition.CenterScreen;
-			Size = new Size(S(386f), S(356f));
+			Size = new Size(S(396f), S(484f));
 			TopMost = true;
 			ShowInTaskbar = false;
 			DoubleBuffered = true;
@@ -481,6 +494,80 @@ namespace ClashTunWidget
 				}
 			}
 
+			// Section 3: WeChat Donation Card
+			int donateY = rowY + 3 * rowH + 2 * rowGap + S(12f);
+			int donateH = S(114f);
+			RectangleF donateRect = new RectangleF(padX, donateY, cardW, donateH);
+			Color donateStart = isLight ? Color.FromArgb(20, 16, 185, 129) : Color.FromArgb(30, 16, 185, 129);
+			Color donateEnd = isLight ? Color.FromArgb(16, 245, 158, 11) : Color.FromArgb(24, 245, 158, 11);
+			Color donateBorder = isLight ? Color.FromArgb(95, 16, 185, 129) : Color.FromArgb(105, 52, 211, 153);
+			using (GraphicsPath dp = DesktopTools.CreateRoundedRect(donateRect, S(10f)))
+			using (LinearGradientBrush db = new LinearGradientBrush(donateRect, donateStart, donateEnd, LinearGradientMode.Horizontal))
+			using (Pen dpen = new Pen(donateBorder, 1f))
+			{
+				g.FillPath(db, dp);
+				g.DrawPath(dpen, dp);
+			}
+
+			// White rounded QR frame on left (ensures instant scan on dark themes)
+			int qrFrameSz = S(96f);
+			RectangleF qrFrameRect = new RectangleF(donateRect.X + S(10f), donateRect.Y + (donateRect.Height - qrFrameSz) * 0.5f, qrFrameSz, qrFrameSz);
+			using (GraphicsPath qp = DesktopTools.CreateRoundedRect(qrFrameRect, S(8f)))
+			using (SolidBrush qb = new SolidBrush(Color.White))
+			using (Pen qpen = new Pen(Color.FromArgb(isLight ? 40 : 60, 15, 23, 42), 1f))
+			{
+				g.FillPath(qb, qp);
+				g.DrawPath(qpen, qp);
+			}
+			if (_wechatQrBmp != null)
+			{
+				int qrPad = S(4f);
+				RectangleF qrDrawRect = new RectangleF(qrFrameRect.X + qrPad, qrFrameRect.Y + qrPad, qrFrameRect.Width - qrPad * 2, qrFrameRect.Height - qrPad * 2);
+				InterpolationMode oldMode = g.InterpolationMode;
+				g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+				g.DrawImage(_wechatQrBmp, qrDrawRect);
+				g.InterpolationMode = oldMode;
+			}
+
+			// Right side donation message
+			float dTextX = qrFrameRect.Right + S(12f);
+			float dTextW = Math.Max(S(60f), donateRect.Right - dTextX - S(10f));
+			float dTopY = donateRect.Y + S(12f);
+
+			// Small WeChat green badge + Title
+			float wBadgeW = S(48f);
+			float wBadgeH = S(17f);
+			RectangleF wBadgeRect = new RectangleF(dTextX, dTopY + S(1f), wBadgeW, wBadgeH);
+			using (GraphicsPath wbp = DesktopTools.CreateRoundedRect(wBadgeRect, S(4.5f)))
+			using (SolidBrush wbb = new SolidBrush(Color.FromArgb(210, 7, 193, 96)))
+			using (Font wbf = new Font("Microsoft YaHei UI", 9.2f * _dpi, FontStyle.Bold, GraphicsUnit.Pixel))
+			{
+				g.FillPath(wbb, wbp);
+				g.DrawString("微信赞赏", wbf, Brushes.White, wBadgeRect, GdiCache.SfCenter);
+			}
+
+			using (Font dTitleFont = new Font("Microsoft YaHei UI", 12.2f * _dpi, FontStyle.Bold, GraphicsUnit.Pixel))
+			using (SolidBrush dTitleBrush = new SolidBrush(textPrimary))
+			{
+				g.DrawString("请作者喝杯咖啡", dTitleFont, dTitleBrush,
+					new RectangleF(wBadgeRect.Right + S(6f), dTopY, Math.Max(S(40f), dTextW - wBadgeW - S(6f)), S(20f)), GdiCache.SfLeftEllipsis);
+			}
+
+			using (Font dBodyFont = new Font("Microsoft YaHei UI", 10.2f * _dpi, FontStyle.Regular, GraphicsUnit.Pixel))
+			using (SolidBrush dBodyBrush = new SolidBrush(textSecondary))
+			{
+				string donateMsg = "个人业余独立开发维护不易，如果这款小工具帮到了你，欢迎微信扫码打赏支持，感谢鼓励！";
+				g.DrawString(donateMsg, dBodyFont, dBodyBrush,
+					new RectangleF(dTextX, dTopY + S(24f), dTextW, S(48f)));
+			}
+
+			using (Font dSubFont = new Font("Microsoft YaHei UI", 9.3f * _dpi, FontStyle.Bold, GraphicsUnit.Pixel))
+			using (SolidBrush dSubBrush = new SolidBrush(isLight ? Color.FromArgb(5, 150, 105) : Color.FromArgb(52, 211, 153)))
+			{
+				g.DrawString("微信扫一扫 · 金额随意 · 永不强制", dSubFont, dSubBrush,
+					new RectangleF(dTextX, donateRect.Bottom - S(22f), dTextW, S(16f)), GdiCache.SfLeftEllipsis);
+			}
+
 			// Footer line + Check Update + Close button
 			using (Font footFont = new Font("Microsoft YaHei UI", 10f * _dpi, FontStyle.Regular, GraphicsUnit.Pixel))
 			using (SolidBrush footBrush = new SolidBrush(textMuted))
@@ -553,6 +640,16 @@ namespace ClashTunWidget
 					try
 					{
 						_appIcon.Dispose();
+					}
+					catch
+					{
+					}
+				}
+				if (_wechatQrBmp != null)
+				{
+					try
+					{
+						_wechatQrBmp.Dispose();
 					}
 					catch
 					{

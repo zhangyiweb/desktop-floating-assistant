@@ -760,20 +760,6 @@ namespace ClashTunWidget
 				DailyQuoteController.PreviewPreviousQuote(_ownerForm);
 			};
 			toolStripMenuItem11.DropDownItems.Add(toolStripMenuItem13);
-			toolStripMenuItem11.DropDownItems.Add(new ToolStripSeparator());
-			ToolStripMenuItem miCheckUpdateNow = new ToolStripMenuItem("立即检查更新");
-			miCheckUpdateNow.Click += delegate
-			{
-				try
-				{
-					menu.Close();
-				}
-				catch
-				{
-				}
-				AutoUpdateController.CheckForUpdatesAsync(_ownerForm, true);
-			};
-			toolStripMenuItem11.DropDownItems.Add(miCheckUpdateNow);
 			if (_miShowHideRef != null)
 			{
 				toolStripMenuItem11.DropDownItems.Add(new ToolStripSeparator());
@@ -800,6 +786,19 @@ namespace ClashTunWidget
 			}
 			menu.Items.Add(toolStripMenuItem10);
 			menu.Items.Add(toolStripMenuItem11);
+			ToolStripMenuItem miCheckUpdateNow = new ToolStripMenuItem("立即检查更新");
+			miCheckUpdateNow.Click += delegate
+			{
+				try
+				{
+					menu.Close();
+				}
+				catch
+				{
+				}
+				AutoUpdateController.CheckForUpdatesAsync(_ownerForm, true);
+			};
+			menu.Items.Add(miCheckUpdateNow);
 			ToolStripMenuItem miAbout = new ToolStripMenuItem("关于");
 			miAbout.Click += delegate
 			{
